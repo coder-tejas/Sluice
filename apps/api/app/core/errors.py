@@ -32,6 +32,17 @@ async  def http_exception_handler(
         }
     )
     
+def _jsonable(value):
+    """Pydantic errors carry ctx values (e.g. ValueError) that json can't encode."""
+    if isinstance(value, dict):
+        return {key: _jsonable(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_jsonable(item) for item in value]
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    return str(value)
+
+
 async def validation_exception_handler(
     request:Request,
     exc:RequestValidationError,
@@ -48,7 +59,7 @@ async def validation_exception_handler(
                 "code" : "VALIDATION_ERROR",
                 "message" : "Request validation Error",
                 "request_id" : request_id,
-                "details" : exc.errors(),
+                "details" : _jsonable(exc.errors()),
             }
         },
     )

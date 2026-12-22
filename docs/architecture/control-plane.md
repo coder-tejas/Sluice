@@ -23,3 +23,16 @@ Implemented in `apps/api` as schema → repository → service → route.
   service returns 409 and a `RESTRICT` foreign key backs it at the database.
 - The router still serves a static model (D51); registry/deployment-driven
   routing is M10.
+
+## Usage ledger (M8)
+
+`usage_records` holds one row per inference request, keyed by a unique
+server-generated request id. Complete rows carry prompt/completion/total token
+counts enforced by CHECK constraints; unavailable or incomplete rows carry
+NULL tokens. Attribution (`api_key_id`, `model_version_id`, `deployment_id`)
+uses `ON DELETE SET NULL`, so history survives deletion of those resources.
+
+The router delivers events asynchronously over a token-protected internal
+endpoint. Delivery is at-most-once: queued events are lost on a router crash,
+retries are bounded, and drops are logged with counters. There is no automatic
+retention yet (O11).

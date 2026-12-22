@@ -4,8 +4,8 @@ Control-plane REST API. Owns PostgreSQL, the model registry, and API keys. The
 router is a separate process; it only calls this service for key verification.
 
 Status: implemented for the P0 slices shipped so far — health, metadata, API
-keys, model registry, and the deployment lifecycle. Usage accounting and
-metrics are not built yet.
+keys, model registry, deployment lifecycle, and the usage ledger. Metrics are
+not built yet.
 
 ## Endpoints
 
@@ -27,6 +27,9 @@ metrics are not built yet.
 | GET | `/v1/deployments/{id}/status` | State plus a live worker health probe |
 | POST | `/v1/deployments/{id}/start` | Attach a healthy llama.cpp worker |
 | POST | `/v1/deployments/{id}/stop` | Detach from the worker |
+| POST | `/v1/usage/events` | Internal, token-protected usage ingestion |
+| GET | `/v1/usage/records` | Paginated usage ledger |
+| GET | `/v1/usage/summary` | Aggregated counts and token totals |
 
 Registry rules: `model_type` is `traditional_ml` or `llm`; version `runtime` is
 `sklearn` or `vllm`; `artifact_uri` is required; versions are immutable; the
@@ -36,6 +39,12 @@ Deployment rules: `runtime` is `llama_cpp_external`; `worker_endpoint` must be
 an absolute http(s) URL; READY requires a healthy `/health` probe; deleting a
 model or version with deployments is blocked (409); the worker process is
 managed outside Sluice (D104–D113 in `decisions.md`).
+
+Usage accounting: the router posts one event per inference request to
+`POST /v1/usage/events` with `X-Internal-Token` matching
+`SLUICE_INTERNAL_TOKEN` (503 when unset). Ingestion is idempotent by
+`request_id`; conflicting retries return 409. Token counts are NULL when the
+runtime gave no authoritative usage (D114–D125 in `decisions.md`).
 
 ## Run locally
 

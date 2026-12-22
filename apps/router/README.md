@@ -5,6 +5,12 @@ OpenAI-compatible gateway for Sluice. Proxies `/v1/models` and
 All `/v1` endpoints require `Authorization: Bearer sk-sluice-...`; keys are
 created in the control plane (`POST /v1/api-keys`).
 
+Each inference request produces one usage event queued in memory and delivered
+asynchronously to the control plane. When the client did not request streaming
+usage, the router asks llama.cpp for `stream_options.include_usage` internally
+and hides the usage-only SSE event, so the client contract is unchanged.
+Delivery is at-most-once with bounded retries; drops are logged.
+
 Configuration:
 
 | Variable | Default | Purpose |
@@ -15,6 +21,10 @@ Configuration:
 | `SLUICE_CONTROL_PLANE_URL` | `http://api:8000` | control plane used for key verification |
 | `SLUICE_AUTH_CACHE_TTL` | `30` | seconds a key verification result is cached |
 | `SLUICE_AUTH_TIMEOUT` | `2` | control-plane request timeout (seconds) |
+| `SLUICE_INTERNAL_TOKEN` | empty | shared secret for usage ingestion; empty disables delivery |
+| `SLUICE_ACCOUNTING_QUEUE_SIZE` | `1000` | bounded in-memory usage queue |
+| `SLUICE_ACCOUNTING_MAX_ATTEMPTS` | `3` | delivery attempts per event |
+| `SLUICE_ACCOUNTING_SHUTDOWN_TIMEOUT` | `5` | seconds to drain the queue on shutdown |
 
 Run locally (from the repo root, so the workspace venv is synced fully):
 

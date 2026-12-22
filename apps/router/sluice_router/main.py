@@ -1,13 +1,24 @@
+import asyncio
+import json
+import time
 from contextlib import asynccontextmanager
-from time import time
+from datetime import UTC, datetime
 from typing import Annotated
+from uuid import uuid4
 
 import httpx
+import structlog
 from fastapi import Depends, FastAPI, Header, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import StreamingResponse
 from starlette.exceptions import HTTPException
 
+from sluice_router.accounting import (
+    AccountingSink,
+    HttpAccountingSink,
+    NullAccountingSink,
+    UsageEvent,
+)
 from sluice_router.auth import (
     AuthUnavailableError,
     ControlPlaneVerifier,
@@ -22,8 +33,10 @@ from sluice_router.errors import (
     upstream_response,
     validation_error_handler,
 )
+from sluice_router.sse import SseUsageExtractor, StreamUsage, parse_usage
 
 AUTH_HEADERS = {"WWW-Authenticate": "Bearer"}
+logger = structlog.get_logger("sluice_router")
 
 
 def unauthorized(message: str) -> OpenAIError:
@@ -63,9 +76,31 @@ async def require_key(
     return info
 
 
+def build_accounting(settings) -> AccountingSink:
+    if not settings.internal_token:
+        logger.warning("accounting_disabled", reason="SLUICE_INTERNAL_TOKEN is not set")
+        return NullAccountingSink()
+    return HttpAccountingSink(
+        base_url=settings.control_plane_url,
+        token=settings.internal_token,
+        queue_size=settings.accounting_queue_size,
+        max_attempts=settings.accounting_max_attempts,
+        shutdown_timeout=settings.accounting_shutdown_timeout,
+    )
+
+
+def _usage_from_content(content: bytes) -> StreamUsage | None:
+    try:
+        payload = json.loads(content)
+    except ValueError:
+        return None
+    return parse_usage(payload)
+
+
 def create_app(
     upstream_transport: httpx.AsyncBaseTransport | None = None,
     verifier: KeyVerifier | None = None,
+    accounting: AccountingSink | None = None,
 ) -> FastAPI:
     settings = get_settings()
 
@@ -81,8 +116,11 @@ def create_app(
             ttl=settings.auth_cache_ttl,
             timeout=settings.auth_timeout,
         )
-        app.state.model_created = int(time())
+        app.state.accounting = accounting or build_accounting(settings)
+        await app.state.accounting.start()
+        app.state.model_created = int(time.time())
         yield
+        await app.state.accounting.aclose()
         await app.state.http.aclose()
         await app.state.verifier.aclose()
 
@@ -139,48 +177,163 @@ def create_app(
             )
 
         client: httpx.AsyncClient = request.app.state.http
+        accounting: AccountingSink = request.app.state.accounting
+        request_id = uuid4().hex
+        started_at = datetime.now(UTC)
+        started_monotonic = time.monotonic()
+        emitted = False
+
+        async def emit(
+            outcome: str,
+            status_code: int | None,
+            usage: StreamUsage | None,
+            streaming: bool,
+            usage_status: str | None = None,
+        ) -> None:
+            nonlocal emitted
+            if emitted:
+                return
+            emitted = True
+            if usage_status is None:
+                usage_status = "complete" if usage is not None else "unavailable"
+            event = UsageEvent(
+                request_id=request_id,
+                api_key_id=info.key_id,
+                requested_model=body["model"],
+                streaming=streaming,
+                outcome=outcome,
+                status_code=status_code,
+                started_at=started_at,
+                completed_at=datetime.now(UTC),
+                duration_ms=int((time.monotonic() - started_monotonic) * 1000),
+                usage_status=usage_status,
+                prompt_tokens=getattr(usage, "prompt_tokens", None),
+                completion_tokens=getattr(usage, "completion_tokens", None),
+                total_tokens=getattr(usage, "total_tokens", None),
+            )
+            try:
+                await accounting.record(event)
+            except Exception:
+                logger.exception("usage_accounting_failed", request_id=request_id)
 
         if not body.get("stream"):
             try:
                 upstream = await client.post("/v1/chat/completions", json=body)
-            except httpx.HTTPError as exc:
+            except asyncio.CancelledError:
+                await emit("client_disconnect", None, None, False)
+                raise
+            except httpx.TimeoutException as exc:
+                await emit("timeout", None, None, False)
                 raise OpenAIError(
                     502,
                     f"Upstream model server unavailable: {exc}",
                     type_="server_error",
                     code="upstream_unavailable",
                 )
+            except httpx.HTTPError as exc:
+                await emit("upstream_error", None, None, False)
+                raise OpenAIError(
+                    502,
+                    f"Upstream model server unavailable: {exc}",
+                    type_="server_error",
+                    code="upstream_unavailable",
+                )
+            except Exception:
+                await emit("internal_error", None, None, False)
+                raise
+
+            usage = (
+                _usage_from_content(upstream.content)
+                if upstream.status_code == 200
+                else None
+            )
+            outcome = "success" if upstream.status_code == 200 else "upstream_error"
+            await emit(outcome, upstream.status_code, usage, False)
             return upstream_response(upstream.status_code, upstream.content)
+
+        client_requested_usage = bool(
+            isinstance(body.get("stream_options"), dict)
+            and body["stream_options"].get("include_usage")
+        )
+        upstream_body = body
+        if not client_requested_usage:
+            options = body.get("stream_options")
+            options = dict(options) if isinstance(options, dict) else {}
+            options["include_usage"] = True
+            upstream_body = {**body, "stream_options": options}
 
         req = client.build_request(
             "POST",
             "/v1/chat/completions",
-            json=body,
+            json=upstream_body,
             headers={"accept": "text/event-stream"},
         )
         try:
             upstream = await client.send(req, stream=True)
-        except httpx.HTTPError as exc:
+        except asyncio.CancelledError:
+            await emit("client_disconnect", None, None, True)
+            raise
+        except httpx.TimeoutException as exc:
+            await emit("timeout", None, None, True)
             raise OpenAIError(
                 502,
                 f"Upstream model server unavailable: {exc}",
                 type_="server_error",
                 code="upstream_unavailable",
             )
+        except httpx.HTTPError as exc:
+            await emit("upstream_error", None, None, True)
+            raise OpenAIError(
+                502,
+                f"Upstream model server unavailable: {exc}",
+                type_="server_error",
+                code="upstream_unavailable",
+            )
+        except Exception:
+            await emit("internal_error", None, None, True)
+            raise
 
         if upstream.status_code != 200:
             try:
                 raw = await upstream.aread()
             finally:
                 await upstream.aclose()
+            await emit("upstream_error", upstream.status_code, None, True)
             return upstream_response(upstream.status_code, raw)
 
+        extractor = SseUsageExtractor(drop_internal_usage=not client_requested_usage)
+
         async def relay():
+            outcome = "success"
             try:
                 async for chunk in upstream.aiter_raw():
-                    yield chunk
+                    for event in extractor.feed(chunk):
+                        yield event
+                trailing = extractor.flush()
+                if trailing:
+                    yield trailing
+                if not extractor.saw_done:
+                    outcome = "upstream_error"
+            except (asyncio.CancelledError, GeneratorExit):
+                outcome = "client_disconnect"
+                raise
+            except httpx.HTTPError:
+                outcome = "upstream_error"
+            except Exception:
+                outcome = "internal_error"
+                raise
             finally:
-                await upstream.aclose()
+                try:
+                    await upstream.aclose()
+                except Exception:
+                    logger.exception("upstream_close_failed", request_id=request_id)
+                if extractor.usage is not None:
+                    usage_status = "complete"
+                elif outcome == "success" and extractor.saw_done:
+                    usage_status = "unavailable"
+                else:
+                    usage_status = "incomplete"
+                await emit(outcome, 200, extractor.usage, True, usage_status)
 
         return StreamingResponse(
             relay(),

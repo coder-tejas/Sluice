@@ -240,7 +240,8 @@ Last updated: 2026-12-22.
 - **D73. Bearer auth will be enforced in the router**, not the control plane
   only, because that is the public data path. Status: Deferred.
 - **D74. Token accounting is per request: prompt, completion, total**; usage
-  rows are attributed to key, model, project, and time bucket. Status: Deferred.
+  rows are attributed to key, model, project, and time bucket. Status:
+  Implemented in M8 (D114–D124); project attribution still deferred.
 - **D75. Prometheus `/metrics` on router and workers; Grafana dashboards are
   provisioned as code.** Status: Deferred; compose placeholders exist.
 - **D76. Metrics to expose first:** request count, error count, latency
@@ -384,7 +385,61 @@ Last updated: 2026-12-22.
   request is already in progress, 502 when the worker does not become healthy,
   and 409 for invalid transitions. Status: Implemented.
 
-## 16. Deferred and open decisions
+## 16. Usage accounting (M8)
+
+- **D114. One ledger row per inference request.** `usage_records.request_id`
+  is a router-generated UUID hex, unique in the database, which makes
+  ingestion idempotent. The router never reuses or accepts a client-supplied
+  accounting id. Status: Implemented.
+- **D115. NULL means unknown, zero means zero.** Token columns are nullable
+  and `CHECK`-constrained so `complete` rows carry consistent prompt,
+  completion, and total counts, while every other status carries NULL tokens.
+  Unknown usage never becomes zero. Status: Implemented.
+- **D116. Attribution is authoritative or absent.** `api_key_id` comes from
+  the verified key; `model_version_id` and `deployment_id` are recorded only
+  when the request path knows them. The static router leaves both NULL and
+  never infers a deployment from the model name. Status: Implemented; dynamic
+  routing will populate them in M10.
+- **D117. Usage survives attribution deletion.** FKs to keys, versions, and
+  deployments use `ON DELETE SET NULL`; token history remains queryable and
+  accounting rows never block registry or deployment deletion. Status:
+  Implemented.
+- **D118. Delivery is asynchronous and at-most-once.** The router owns a
+  bounded queue (default 1000 events) drained by one background worker that
+  POSTs to the control plane, with three attempts and exponential backoff.
+  Queue overflow and exhausted retries are logged and counted, never silently
+  dropped. Shutdown drains for up to 5 s. A crash loses queued events; this is
+  documented, not claimed to be exactly-once. Status: Implemented.
+- **D119. Ingestion is internal and token-protected.** `POST /v1/usage/events`
+  requires `X-Internal-Token` matching `SLUICE_INTERNAL_TOKEN`; when the token
+  is unset the endpoint returns 503 and the router logs accounting disabled.
+  Status: Implemented.
+- **D120. Streaming usage without changing client semantics.** When the client
+  did not request `stream_options.include_usage`, the router adds it upstream
+  and strips the usage-only event from the relay. SSE parsing is byte-buffered
+  (split events, multiple events per chunk, split UTF-8) and forwards original
+  bytes for everything else. No token estimation from characters. Status:
+  Implemented; verified against llama.cpp.
+- **D121. Interrupted streams are incomplete.** A disconnect before the final
+  usage event records the outcome with `usage_status = incomplete` and NULL
+  tokens. A clean `[DONE]` without usage records `unavailable`. Status:
+  Implemented.
+- **D122. Ingestion is first-write-wins.** An identical retry returns 200 with
+  `duplicate: true`; a conflicting event for the same request id returns 409
+  and never overwrites the stored record. Status: Implemented.
+- **D123. Which requests are recorded:** every request that reaches inference
+  (success, upstream error, timeout, disconnect, internal failure). Requests
+  rejected before inference (invalid JSON, wrong model, missing messages) are
+  not recorded. Status: Implemented.
+- **D124. Usage reads aggregate in PostgreSQL.** `/v1/usage/records` is
+  paginated and filterable; `/v1/usage/summary` returns counts and token sums.
+  Time ranges use UTC with `start` inclusive and `end` exclusive. Read
+  endpoints are currently part of the unauthenticated management API and must
+  be protected before public exposure. Status: Implemented.
+- **D125. No automatic retention yet.** Usage rows are kept indefinitely in
+  M8; a retention/rollup policy is a separate decision. Status: Open (O11).
+
+## 17. Deferred and open decisions
 
 | # | Question | Current stance | Needed before |
 |---|---|---|---|
@@ -397,9 +452,10 @@ Last updated: 2026-12-22.
 | O7 | CPU throughput / demo model final choice | Qwen2.5-0.5B Q4_K_M proposed | M4a spike |
 | O8 | Retry/backpressure policy | Not in M4a | P1 router work |
 | O9 | Streaming cancellation semantics | Generator `finally` closes upstream; no explicit cancel endpoint | P2 cancellation work |
-| O10 | Cost rates per model | Not modeled | Usage/billing |
+| O10 | Cost rates per model | Not modeled; usage tokens are available | Usage/billing |
+| O11 | Usage retention and rollups | Rows kept indefinitely in M8 | Billing/ops retention policy |
 
-## 17. Commit trail (context for the log)
+## 18. Commit trail (context for the log)
 
 - `49d8657` monorepo scaffold.
 - `8aa5d1b`–`7963017` API foundation: config, sync/async DB, sessions,
@@ -411,3 +467,6 @@ Last updated: 2026-12-22.
 - M6 registry CRUD implemented; API suite 65 passing, router 11 passing.
 - M7 deployment lifecycle implemented; API suite 113 passing, real llama.cpp
   worker start/stop/health-failure verified.
+- M8 usage accounting implemented; API suite 129 passing, router 43 passing,
+  real streaming/non-streaming usage captured and interrupted streams marked
+  incomplete.

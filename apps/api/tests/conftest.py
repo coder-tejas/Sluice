@@ -5,3 +5,4 @@ import os
 os.environ.setdefault(
     "SLUICE_DATABASE_URL", "postgresql://test:test@localhost:5432/test"
 )
+os.environ.setdefault("SLUICE_INTERNAL_TOKEN", "test-internal-token")

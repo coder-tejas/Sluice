@@ -19,8 +19,8 @@ Status values: **Done**, **In progress**, **Next**, **Planned**, **Deferred**.
 | M5 | API keys + router auth | hashed keys, create/list/revoke, `/v1/auth/verify`, router bearer enforcement + TTL cache | Done |
 | M6 | Registry CRUD | model + version create/read/list/update/delete with validation | Done |
 | M7 | Deployments | deployment records, state machine, start/stop/delete/status, worker health, O4 integrity | Done |
-| M8 | Token accounting | per-request prompt/completion/total usage rows; usage API | Next |
-| M9 | Core metrics | Prometheus `/metrics` on router and API, request/error/latency | Planned |
+| M8 | Token accounting | per-request usage ledger, streaming + non-streaming capture, usage API | Done |
+| M9 | Core metrics | Prometheus `/metrics` on router and API, request/error/latency | Next |
 | M10 | Registry-driven routing | router selects worker from registry/deployment state (O5) | Planned |
 | M11 | CI enforcement | lint + pytest (Testcontainers) in GitHub Actions (D86) | Planned |
 

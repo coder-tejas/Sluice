@@ -13,6 +13,7 @@ import app.models.deployment
 import app.models.model
 import app.models.model_version
 import app.models.system_metadata  # noqa: F401  (register models)
+import app.models.usage  # noqa: F401  (register models)
 from app.core.database import Base, get_engine_url
 
 config = context.config

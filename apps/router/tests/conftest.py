@@ -54,3 +54,20 @@ def stub_upstream() -> FastAPI:
 @pytest.fixture
 def stub_app() -> FastAPI:
     return stub_upstream()
+
+
+class RecordingSink:
+    """Accounting sink double: keeps events in memory, no network."""
+
+    def __init__(self):
+        self.events = []
+        self.closed = False
+
+    async def start(self):
+        return None
+
+    async def record(self, event):
+        self.events.append(event)
+
+    async def aclose(self):
+        self.closed = True

@@ -13,6 +13,11 @@ class Settings(BaseSettings):
     control_plane_url: str = "http://api:8000"
     auth_cache_ttl: float = 30.0
     auth_timeout: float = 2.0
+    # Shared secret for usage ingestion. Empty disables accounting delivery.
+    internal_token: str = ""
+    accounting_queue_size: int = 1000
+    accounting_max_attempts: int = 3
+    accounting_shutdown_timeout: float = 5.0
 
 
 @lru_cache
