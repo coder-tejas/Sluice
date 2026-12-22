@@ -2,7 +2,7 @@ from fastapi import APIRouter
 from starlette.exceptions import HTTPException
 
 from app.core.database_async import check_async_connection
-
+from app.core.metrics import METRICS
 
 router = APIRouter(
     prefix="/health",
@@ -26,7 +26,8 @@ async def health():
 )
 async def ready():
     try:
-        assert await check_async_connection() == 1
+        with METRICS.db_operation("health_check"):
+            assert await check_async_connection() == 1
     except Exception:
         raise HTTPException(status_code=503, detail="database not ready")
     return {

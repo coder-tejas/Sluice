@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 
 import structlog
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException
 
@@ -18,6 +18,8 @@ from app.core.errors import (
     validation_exception_handler,
 )
 from app.core.logging import configure_logging
+from app.core.metrics import METRICS
+from app.core.metrics_middleware import MetricsMiddleware
 from app.core.middleware import RequestIDMiddleware
 from app.runtime import build_runtimes
 from app.services.deployment import DeploymentService
@@ -25,19 +27,20 @@ from app.services.deployment import DeploymentService
 settings = get_settings()
 
 configure_logging(
-    log_level = settings.log_level,
-    environment = settings.environment,
+    log_level=settings.log_level,
+    environment=settings.environment,
 )
 
 logger = structlog.get_logger("sluice")
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info(
         "application_starting",
-        app_name = settings.app_name,
-        version = settings.app_version,
-        environment = settings.environment,
+        app_name=settings.app_name,
+        version=settings.app_version,
+        environment=settings.environment,
     )
     try:
         assert await check_async_connection() == 1
@@ -62,25 +65,25 @@ async def lifespan(app: FastAPI):
     yield
     await app.state.runtimes.aclose()
     await async_engine.dispose()
-    logger.info(
-        "application_stopping"
-    )
-    
+    logger.info("application_stopping")
+
+
 app = FastAPI(
-    title = settings.app_name,
-    version = settings.app_version,
-    description = (
-        "Sluice is a prod grade-oriented"
-        "ML/LLM  inference platform"
-    ),
-    docs_url = "/docs",
-    redoc_url = "/redoc",
-    openapi_url = "/openapi.json",
-    lifespan=lifespan
-    )
+    title=settings.app_name,
+    version=settings.app_version,
+    description=("Sluice is a prod grade-orientedML/LLM  inference platform"),
+    docs_url="/docs",
+    redoc_url="/redoc",
+    openapi_url="/openapi.json",
+    lifespan=lifespan,
+)
 
 app.add_middleware(
     RequestIDMiddleware,
+)
+app.add_middleware(
+    MetricsMiddleware,
+    metrics=METRICS,
 )
 
 app.add_exception_handler(
@@ -98,6 +101,12 @@ app.add_exception_handler(
     unhandled_exception_handler,
 )
 
-app.include_router(
-    v1_router
-)
+app.include_router(v1_router)
+
+
+@app.get("/metrics", include_in_schema=False)
+async def prometheus_metrics():
+    return Response(
+        METRICS.render(),
+        media_type=METRICS.content_type(),
+    )

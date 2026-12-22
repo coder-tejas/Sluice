@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.exceptions import HTTPException
 
 from app.core.database_async import get_async_db
+from app.core.metrics import METRICS
 from app.runtime import RuntimeRegistry
 from app.schemas.deployment import (
     DeploymentCreate,
@@ -45,7 +46,7 @@ def _not_found(exc: Exception) -> HTTPException:
 )
 async def create_deployment(data: DeploymentCreate, db: DbSession, runtimes: Runtimes):
     try:
-        return await DeploymentService(db, runtimes).create(data)
+        return await DeploymentService(db, runtimes, METRICS).create(data)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
     except (DeploymentVersionNotFoundError, DuplicateDeploymentError) as e:
@@ -66,7 +67,7 @@ async def list_deployments(
     model_version_id: Annotated[int | None, Query(gt=0)] = None,
     observed_state: Annotated[ObservedState | None, Query()] = None,
 ):
-    return await DeploymentService(db, runtimes).list(
+    return await DeploymentService(db, runtimes, METRICS).list(
         limit, offset, model_version_id, observed_state
     )
 
@@ -78,7 +79,7 @@ async def list_deployments(
 )
 async def get_deployment(deployment_id: int, db: DbSession, runtimes: Runtimes):
     try:
-        return await DeploymentService(db, runtimes).get(deployment_id)
+        return await DeploymentService(db, runtimes, METRICS).get(deployment_id)
     except DeploymentNotFoundError as e:
         raise _not_found(e)
 
@@ -90,7 +91,7 @@ async def get_deployment(deployment_id: int, db: DbSession, runtimes: Runtimes):
 )
 async def get_deployment_status(deployment_id: int, db: DbSession, runtimes: Runtimes):
     try:
-        return await DeploymentService(db, runtimes).status(deployment_id)
+        return await DeploymentService(db, runtimes, METRICS).status(deployment_id)
     except DeploymentNotFoundError as e:
         raise _not_found(e)
 
@@ -107,7 +108,7 @@ async def start_deployment(
     runtimes: Runtimes,
 ):
     try:
-        result = await DeploymentService(db, runtimes).start(deployment_id)
+        result = await DeploymentService(db, runtimes, METRICS).start(deployment_id)
     except DeploymentNotFoundError as e:
         raise _not_found(e)
     except InvalidTransitionError as e:
@@ -131,7 +132,7 @@ async def stop_deployment(
     runtimes: Runtimes,
 ):
     try:
-        result = await DeploymentService(db, runtimes).stop(deployment_id)
+        result = await DeploymentService(db, runtimes, METRICS).stop(deployment_id)
     except DeploymentNotFoundError as e:
         raise _not_found(e)
     except InvalidTransitionError as e:
@@ -148,7 +149,7 @@ async def stop_deployment(
 )
 async def delete_deployment(deployment_id: int, db: DbSession, runtimes: Runtimes):
     try:
-        await DeploymentService(db, runtimes).delete(deployment_id)
+        await DeploymentService(db, runtimes, METRICS).delete(deployment_id)
     except DeploymentNotFoundError as e:
         raise _not_found(e)
     except InvalidTransitionError as e:

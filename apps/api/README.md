@@ -30,6 +30,7 @@ not built yet.
 | POST | `/v1/usage/events` | Internal, token-protected usage ingestion |
 | GET | `/v1/usage/records` | Paginated usage ledger |
 | GET | `/v1/usage/summary` | Aggregated counts and token totals |
+| GET | `/metrics` | Prometheus exposition (internal) |
 
 Registry rules: `model_type` is `traditional_ml` or `llm`; version `runtime` is
 `sklearn` or `vllm`; `artifact_uri` is required; versions are immutable; the
@@ -39,6 +40,10 @@ Deployment rules: `runtime` is `llama_cpp_external`; `worker_endpoint` must be
 an absolute http(s) URL; READY requires a healthy `/health` probe; deleting a
 model or version with deployments is blocked (409); the worker process is
 managed outside Sluice (D104–D113 in `decisions.md`).
+
+`GET /metrics` exposes control-plane, ingestion, and deployment metrics
+(see `docs/operations/metrics.md`). It is an internal endpoint and should not
+be publicly exposed.
 
 Usage accounting: the router posts one event per inference request to
 `POST /v1/usage/events` with `X-Internal-Token` matching

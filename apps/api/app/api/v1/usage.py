@@ -1,5 +1,6 @@
 import secrets
 from datetime import datetime
+from time import monotonic
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Query, Response
@@ -8,6 +9,7 @@ from starlette.exceptions import HTTPException
 
 from app.core.config import get_settings
 from app.core.database_async import get_async_db
+from app.core.metrics import METRICS
 from app.repositories.usage import UsageFilters
 from app.schemas.usage import (
     Outcome,
@@ -73,12 +75,24 @@ async def ingest_usage_event(
     db: DbSession,
     _: InternalAuth,
 ):
+    METRICS.usage_received.inc()
+    started = monotonic()
     try:
-        result = await UsageService(db).ingest(data)
+        with METRICS.db_operation("usage_ingest"):
+            result = await UsageService(db).ingest(data)
     except UsageConflictError as e:
+        METRICS.usage_conflict.inc()
         raise HTTPException(status_code=409, detail=str(e))
+    except Exception:
+        METRICS.usage_persistence_errors.inc()
+        raise
+    finally:
+        METRICS.usage_ingestion_duration.observe(monotonic() - started)
     if result.duplicate:
+        METRICS.usage_duplicate.inc()
         response.status_code = 200
+    else:
+        METRICS.usage_persisted.inc()
     return result
 
 

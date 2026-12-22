@@ -51,6 +51,21 @@ def _event_separator(buffer: bytes) -> tuple[int, int] | None:
     return min(candidates) if candidates else None
 
 
+def _has_content(payload: dict) -> bool:
+    choices = payload.get("choices")
+    if not isinstance(choices, list):
+        return False
+    for choice in choices:
+        if not isinstance(choice, dict):
+            continue
+        delta = choice.get("delta")
+        if isinstance(delta, dict):
+            content = delta.get("content")
+            if isinstance(content, str) and content:
+                return True
+    return False
+
+
 def _data_payload(event: bytes) -> str | None:
     text = event.decode("utf-8", "replace")
     lines = text.replace("\r\n", "\n").split("\n")
@@ -67,6 +82,7 @@ class SseUsageExtractor:
         self.drop_internal_usage = drop_internal_usage
         self.usage: StreamUsage | None = None
         self.saw_done = False
+        self.first_content_seen = False
 
     def feed(self, chunk: bytes) -> list[bytes]:
         """Consume a network chunk; return the events to forward, in order."""
@@ -100,7 +116,11 @@ class SseUsageExtractor:
             payload = json.loads(data)
         except ValueError:
             return False
-        if not isinstance(payload, dict) or "usage" not in payload:
+        if not isinstance(payload, dict):
+            return False
+        if not self.first_content_seen and _has_content(payload):
+            self.first_content_seen = True
+        if "usage" not in payload:
             return False
 
         parsed = parse_usage(payload)

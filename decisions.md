@@ -439,7 +439,74 @@ Last updated: 2026-12-22.
 - **D125. No automatic retention yet.** Usage rows are kept indefinitely in
   M8; a retention/rollup policy is a separate decision. Status: Open (O11).
 
-## 17. Deferred and open decisions
+## 17. Observability (M9)
+
+- **D126. `prometheus-client` is the only metrics dependency.** The router
+  builds a fresh registry per application instance so repeated `create_app`
+  calls in tests never re-register metrics; the API uses one module-level
+  registry because it is a single process. Both expose `GET /metrics` in
+  Prometheus text format. Status: Implemented.
+- **D127. Labels are closed sets only.** HTTP labels use matched route
+  templates (full path recovered from the mounted prefix by matching, never
+  the raw URL), plus method and status. Outcomes, reasons, runtimes, and state
+  names are fixed vocabularies. Request ids, key ids, deployment ids, endpoints,
+  exception text, and user input never become labels. Status: Implemented.
+- **D128. Router HTTP metrics are measured at the ASGI layer.** One middleware
+  counts every request (including auth failures and 404s), keeps the in-flight
+  gauge accurate, and finishes duration only after the response body — for
+  SSE, after the stream completes. Status: Implemented.
+- **D129. TTFT is the first non-empty generated content event.** Role-only
+  chunks, empty deltas, finish-only chunks, and usage-only events do not start
+  the timer. The measurement includes request handling, queueing, and upstream
+  connection time. Non-streaming responses never record TTFT. Status:
+  Implemented.
+- **D130. Token counters come only from authoritative runtime usage.** Missing
+  or interrupted usage increments
+  `sluice_inference_usage_unavailable_total{status}` and never adds zero or
+  estimated tokens. Status: Implemented.
+- **D131. Per-request generation throughput** is
+  `completion_tokens / (request_duration - TTFT)` when TTFT exists, otherwise
+  the full request duration; it is a histogram, not a fabricated aggregate.
+  Status: Implemented.
+- **D132. Inter-token latency is not exposed.** SSE chunks can contain zero,
+  one, or several tokens, so a chunk-derived metric would be mislabelled.
+  Status: Deferred until token timestamps exist.
+- **D133. Accounting metrics mirror the bounded sink** (created, enqueued,
+  delivered by result, attempts, retries, dropped/failures by bounded reason,
+  queue depth/capacity, delivery duration). Queue depth excludes the event in
+  flight; attempts count HTTP calls, not unique events. Status: Implemented.
+- **D134. Control-plane metrics are ASGI-level plus explicit DB spans.**
+  Route labels are normalized to full templates; database timing is only
+  instrumented for the readiness check and usage ingestion rather than a
+  global SQLAlchemy hook. Status: Implemented.
+- **D135. Usage ingestion distinguishes persisted, duplicate, conflict,
+  rejected-by-reason, and persistence errors.** `persisted` increments only
+  after the transaction commits. Status: Implemented.
+- **D136. Deployment metrics cover operations, transitions, and health
+  probes** with bounded labels. No deployment-count or per-state gauge is
+  exposed because it would go stale after a restart and race concurrent
+  transitions. Recovery after a restart is not split into per-state
+  transitions. Status: Implemented.
+- **D137. Prometheus scrapes API, router, llama.cpp, and itself** every 15 s
+  with a 5 s timeout. llama.cpp runs with `--metrics`; without the flag its
+  `/metrics` returns 501 and the target is down. Status: Implemented.
+- **D138. Grafana datasource and dashboard are provisioned as code.**
+  Dashboard queries use `rate`/`increase` for counters and
+  `histogram_quantile` on `_bucket` series; all 45 panel queries were validated
+  against live Prometheus, and the datasource returns real data. Status:
+  Implemented.
+- **D139. Alert rules are development defaults, not SLOs.** They cover
+  API/router availability, sustained inference error ratio, dropped accounting
+  events, accounting queue pressure, upstream timeout rate, and worker
+  health-probe failures, with idle-safe expressions. Status: Implemented.
+- **D140. Metrics endpoints are internal and unauthenticated**, like the
+  management API today. Production must keep them off public ingress. No
+  prompts, responses, keys, tokens, or exception text are exposed. Status:
+  Implemented; deployment hardening is out of scope.
+- **D141. Metrics are additive and require no schema migration.** Status:
+  Implemented.
+
+## 18. Deferred and open decisions
 
 | # | Question | Current stance | Needed before |
 |---|---|---|---|
@@ -455,7 +522,7 @@ Last updated: 2026-12-22.
 | O10 | Cost rates per model | Not modeled; usage tokens are available | Usage/billing |
 | O11 | Usage retention and rollups | Rows kept indefinitely in M8 | Billing/ops retention policy |
 
-## 18. Commit trail (context for the log)
+## 19. Commit trail (context for the log)
 
 - `49d8657` monorepo scaffold.
 - `8aa5d1b`–`7963017` API foundation: config, sync/async DB, sessions,
@@ -470,3 +537,5 @@ Last updated: 2026-12-22.
 - M8 usage accounting implemented; API suite 129 passing, router 43 passing,
   real streaming/non-streaming usage captured and interrupted streams marked
   incomplete.
+- M9 observability implemented; API suite 137 passing, router 58 passing,
+  Prometheus scraping all targets, Grafana dashboard backed by live data.

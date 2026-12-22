@@ -1,0 +1,75 @@
+# Development alert defaults, not production SLOs. Thresholds and windows are
+# deliberately conservative for a single CPU worker; tune per environment.
+groups:
+  - name: sluice-development
+    rules:
+      - alert: SluiceRouterDown
+        expr: up{job="sluice-router"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Sluice router is down
+          description: Prometheus has not scraped the router for 2 minutes.
+
+      - alert: SluiceApiDown
+        expr: up{job="sluice-api"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Sluice control plane is down
+          description: Prometheus has not scraped the API for 2 minutes.
+
+      - alert: SluiceInferenceErrorRateHigh
+        expr: |
+          (
+            sum(rate(sluice_inference_requests_total{outcome!="success"}[5m]))
+            / clamp_min(sum(rate(sluice_inference_requests_total[5m])), 0.001)
+          ) > 0.10
+          and
+          sum(rate(sluice_inference_requests_total[5m])) > 0.01
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: More than 10% of inference requests are failing
+          description: 5-minute inference failure ratio is above the development threshold.
+
+      - alert: SluiceAccountingEventsDropped
+        expr: increase(sluice_accounting_events_dropped_total[10m]) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Usage accounting events were dropped
+          description: At least one usage event was lost in the last 10 minutes; check queue depth and control-plane availability.
+
+      - alert: SluiceAccountingQueueNearCapacity
+        expr: |
+          sluice_accounting_queue_depth
+          / clamp_min(sluice_accounting_queue_capacity, 1) > 0.8
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Accounting delivery queue is above 80% capacity
+          description: The router cannot deliver usage events as fast as it creates them.
+
+      - alert: SluiceUpstreamTimeouts
+        expr: sum(rate(sluice_router_upstream_timeouts_total[5m])) > 0.05
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Sustained upstream timeouts to the inference worker
+          description: More than one timeout every 20 seconds over five minutes.
+
+      - alert: SluiceWorkerHealthCheckFailures
+        expr: sum(increase(sluice_deployment_health_check_failures_total[10m])) > 2
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Repeated deployment worker health-check failures
+          description: More than two failed worker probes in the last 10 minutes.

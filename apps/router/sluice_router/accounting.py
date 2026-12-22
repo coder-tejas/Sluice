@@ -2,11 +2,13 @@
 
 The router's inference path must never wait on PostgreSQL. Events are queued
 in a bounded in-memory queue and delivered by one background worker with
-bounded retries. Delivery is at-most-once: events still in memory are lost if
-the process crashes, and drops are logged rather than hidden.
+bounded retries. Delivery is best-effort/at-most-once: events still in memory
+are lost if the process crashes, and drops are logged and counted rather than
+hidden.
 """
 
 import asyncio
+import time
 from dataclasses import asdict, dataclass
 from datetime import datetime
 
@@ -72,7 +74,9 @@ class HttpAccountingSink(AccountingSink):
         max_attempts: int = 3,
         shutdown_timeout: float = 5.0,
         transport: httpx.AsyncBaseTransport | None = None,
+        metrics=None,
     ):
+        self.metrics = metrics
         self.token = token
         self.max_attempts = max_attempts
         self.shutdown_timeout = shutdown_timeout
@@ -99,10 +103,17 @@ class HttpAccountingSink(AccountingSink):
 
     async def record(self, event: UsageEvent) -> None:
         self.counters["received"] += 1
+        if self.metrics is not None:
+            self.metrics.accounting_created.inc()
         try:
             self.queue.put_nowait(event)
+            if self.metrics is not None:
+                self.metrics.accounting_enqueued.inc()
         except asyncio.QueueFull:
             self.counters["dropped"] += 1
+            if self.metrics is not None:
+                self.metrics.accounting_dropped.labels(reason="queue_overflow").inc()
+                self.metrics.accounting_failures.labels(reason="queue_overflow").inc()
             logger.warning(
                 "usage_event_dropped",
                 reason="queue_full",
@@ -120,6 +131,9 @@ class HttpAccountingSink(AccountingSink):
 
     async def _deliver(self, event: UsageEvent) -> None:
         for attempt in range(1, self.max_attempts + 1):
+            if self.metrics is not None:
+                self.metrics.accounting_attempts.inc()
+            started = time.monotonic()
             try:
                 response = await self.client.post(
                     "/v1/usage/events",
@@ -129,18 +143,31 @@ class HttpAccountingSink(AccountingSink):
             except httpx.HTTPError as exc:
                 reason = type(exc).__name__
             else:
+                if self.metrics is not None:
+                    self.metrics.accounting_delivery_duration.observe(
+                        time.monotonic() - started
+                    )
                 if response.status_code in (200, 201):
-                    if response.json().get("duplicate"):
+                    duplicate = bool(response.json().get("duplicate"))
+                    if duplicate:
                         self.counters["duplicates"] += 1
                     else:
                         self.counters["persisted"] += 1
+                    if self.metrics is not None:
+                        self.metrics.accounting_delivered.labels(
+                            result="duplicate" if duplicate else "persisted"
+                        ).inc()
                     return
                 if response.status_code == 409:
                     self.counters["conflicts"] += 1
+                    if self.metrics is not None:
+                        self.metrics.accounting_failures.labels(reason="conflict").inc()
                     logger.warning("usage_event_conflict", request_id=event.request_id)
                     return
                 if response.status_code < 500:
                     self.counters["rejected"] += 1
+                    if self.metrics is not None:
+                        self.metrics.accounting_failures.labels(reason="rejected").inc()
                     logger.error(
                         "usage_event_rejected",
                         request_id=event.request_id,
@@ -151,9 +178,18 @@ class HttpAccountingSink(AccountingSink):
 
             if attempt < self.max_attempts:
                 self.counters["retries"] += 1
+                if self.metrics is not None:
+                    self.metrics.accounting_retries.inc()
                 await asyncio.sleep(0.2 * (2 ** (attempt - 1)))
             else:
                 self.counters["dropped"] += 1
+                if self.metrics is not None:
+                    self.metrics.accounting_dropped.labels(
+                        reason="retry_exhausted"
+                    ).inc()
+                    self.metrics.accounting_failures.labels(
+                        reason="retry_exhausted"
+                    ).inc()
                 logger.error(
                     "usage_event_delivery_failed",
                     request_id=event.request_id,
@@ -167,9 +203,17 @@ class HttpAccountingSink(AccountingSink):
             try:
                 await asyncio.wait_for(self.queue.join(), timeout=self.shutdown_timeout)
             except TimeoutError:
+                remaining = self.queue.qsize()
+                if self.metrics is not None:
+                    self.metrics.accounting_dropped.labels(
+                        reason="shutdown_timeout"
+                    ).inc(remaining)
+                    self.metrics.accounting_failures.labels(
+                        reason="shutdown_timeout"
+                    ).inc()
                 logger.warning(
                     "usage_delivery_shutdown_timeout",
-                    remaining=self.queue.qsize(),
+                    remaining=remaining,
                 )
             self.worker.cancel()
             try:

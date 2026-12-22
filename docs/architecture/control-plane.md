@@ -36,3 +36,10 @@ The router delivers events asynchronously over a token-protected internal
 endpoint. Delivery is at-most-once: queued events are lost on a router crash,
 retries are bounded, and drops are logged with counters. There is no automatic
 retention yet (O11).
+
+## Metrics (M9)
+
+`/metrics` exposes request rate/latency/errors with normalized route templates,
+explicit database-operation timing, usage-ingestion outcomes, and deployment
+operations/transitions/health probes. Dashboards and development alert rules
+are provisioned from `observability/`.

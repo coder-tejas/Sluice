@@ -6,13 +6,16 @@ reports the worker healthy. Row locks serialize lifecycle transitions so
 concurrent start/stop requests cannot interleave into an invalid state.
 """
 
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import wraps
 from urllib.parse import urlsplit
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.metrics import ApiMetrics
 from app.models.deployment import Deployment
 from app.repositories.deployment import DeploymentRepository
 from app.repositories.model import ModelVersionRepository
@@ -63,10 +66,42 @@ class LifecycleResult:
     in_progress: bool = False
 
 
+def _track(operation: str):
+    def decorator(fn):
+        @wraps(fn)
+        async def wrapper(self, *args, **kwargs):
+            if self.metrics is None:
+                return await fn(self, *args, **kwargs)
+            started = time.monotonic()
+            outcome = "success"
+            try:
+                return await fn(self, *args, **kwargs)
+            except Exception:
+                outcome = "error"
+                raise
+            finally:
+                self.metrics.deployment_operations.labels(
+                    operation=operation, outcome=outcome
+                ).inc()
+                self.metrics.deployment_operation_duration.labels(
+                    operation=operation
+                ).observe(time.monotonic() - started)
+
+        return wrapper
+
+    return decorator
+
+
 class DeploymentService:
-    def __init__(self, session: AsyncSession, runtimes: RuntimeRegistry):
+    def __init__(
+        self,
+        session: AsyncSession,
+        runtimes: RuntimeRegistry,
+        metrics: ApiMetrics | None = None,
+    ):
         self.session = session
         self.runtimes = runtimes
+        self.metrics = metrics
         self.repo = DeploymentRepository(session)
         self.versions = ModelVersionRepository(session)
 
@@ -98,6 +133,7 @@ class DeploymentService:
     def _now() -> datetime:
         return datetime.now(UTC)
 
+    @_track("create")
     async def create(self, data: DeploymentCreate) -> DeploymentRead:
         name = data.name.strip()
         if not name:
@@ -127,6 +163,10 @@ class DeploymentService:
             if await self.repo.get_by_name(name) is not None:
                 raise DuplicateDeploymentError(name)
             raise DeploymentVersionNotFoundError(data.model_version_id)
+        if self.metrics is not None:
+            self.metrics.deployment_transitions.labels(
+                from_state="none", to_state="pending"
+            ).inc()
         return self._read(entry)
 
     async def list(
@@ -148,17 +188,18 @@ class DeploymentService:
     async def get(self, deployment_id: int) -> DeploymentRead:
         return self._read(await self._get(deployment_id))
 
+    @_track("status")
     async def status(self, deployment_id: int) -> DeploymentStatus:
         entry = await self.repo.get_for_update(deployment_id)
         if entry is None:
             raise DeploymentNotFoundError(deployment_id)
         adapter = self._adapter(entry.runtime)
-        health = await adapter.check_health(entry.worker_endpoint)
+        health = await self._probe(adapter, entry.worker_endpoint)
 
         # Observed state must not keep claiming READY after the worker dies.
         # A live status probe reconciles that, before reporting.
         if entry.observed_state == "ready" and not health.healthy:
-            entry.observed_state = "failed"
+            self._transition(entry, "failed")
             entry.failure_reason = health.reason or "worker is unhealthy"
             entry.last_health_check_at = self._now()
             await self.repo.save(entry)
@@ -177,6 +218,7 @@ class DeploymentService:
             failure_reason=entry.failure_reason,
         )
 
+    @_track("start")
     async def start(self, deployment_id: int) -> LifecycleResult:
         entry = await self.repo.get_for_update(deployment_id)
         if entry is None:
@@ -192,12 +234,12 @@ class DeploymentService:
         if entry.observed_state == "ready":
             # Idempotent start: confirm the worker still answers before
             # restating READY.
-            health = await adapter.check_health(entry.worker_endpoint)
+            health = await self._probe(adapter, entry.worker_endpoint)
             entry.last_health_check_at = self._now()
             if health.healthy:
                 await self.repo.save(entry)
                 return LifecycleResult(self._read(entry))
-            entry.observed_state = "failed"
+            self._transition(entry, "failed")
             entry.failure_reason = health.reason or "worker is unhealthy"
             await self.repo.save(entry)
             raise RuntimeStartFailedError(entry.failure_reason or "unhealthy")
@@ -205,12 +247,13 @@ class DeploymentService:
         # pending | stopped | failed -> starting. Committing STARTING before
         # the probe releases the row lock for the wait and makes an
         # interrupted start recoverable after a restart.
-        entry.observed_state = "starting"
-        entry.desired_state = "ready"
+        self._transition(entry, "starting", desired="ready")
         entry.failure_reason = None
         await self.repo.save(entry)
 
-        health = await adapter.start(entry.worker_endpoint, entry.runtime_config)
+        health = await self._start_worker(
+            adapter, entry.worker_endpoint, entry.runtime_config
+        )
 
         entry = await self.repo.get_for_update(deployment_id)
         if entry is None:
@@ -220,16 +263,17 @@ class DeploymentService:
 
         entry.last_health_check_at = self._now()
         if health.healthy:
-            entry.observed_state = "ready"
+            self._transition(entry, "ready")
             entry.failure_reason = None
             await self.repo.save(entry)
             return LifecycleResult(self._read(entry))
 
-        entry.observed_state = "failed"
+        self._transition(entry, "failed")
         entry.failure_reason = health.reason or "worker did not become healthy"
         await self.repo.save(entry)
         raise RuntimeStartFailedError(entry.failure_reason or "unhealthy")
 
+    @_track("stop")
     async def stop(self, deployment_id: int) -> LifecycleResult:
         entry = await self.repo.get_for_update(deployment_id)
         if entry is None:
@@ -245,8 +289,7 @@ class DeploymentService:
         if entry.observed_state != "ready":
             raise InvalidTransitionError(entry.observed_state, "stop")
 
-        entry.observed_state = "stopping"
-        entry.desired_state = "stopped"
+        self._transition(entry, "stopping", desired="stopped")
         await self.repo.save(entry)
 
         adapter = self._adapter(entry.runtime)
@@ -257,11 +300,12 @@ class DeploymentService:
             raise DeploymentNotFoundError(deployment_id)
         if entry.observed_state != "stopping":
             return LifecycleResult(self._read(entry), in_progress=True)
-        entry.observed_state = "stopped"
+        self._transition(entry, "stopped")
         entry.failure_reason = None
         await self.repo.save(entry)
         return LifecycleResult(self._read(entry))
 
+    @_track("delete")
     async def delete(self, deployment_id: int) -> None:
         entry = await self.repo.get_for_update(deployment_id)
         if entry is None:
@@ -272,3 +316,63 @@ class DeploymentService:
 
     async def recover_interrupted(self, reason: str = INTERRUPTED_REASON) -> int:
         return await self.repo.fail_interrupted(reason)
+
+    def _transition(
+        self, entry: Deployment, observed: str, desired: str | None = None
+    ) -> None:
+        previous = entry.observed_state
+        entry.observed_state = observed
+        if desired is not None:
+            entry.desired_state = desired
+        if self.metrics is not None and previous != observed:
+            self.metrics.deployment_transitions.labels(
+                from_state=previous, to_state=observed
+            ).inc()
+
+    def _record_health(self, adapter: RuntimeAdapter, healthy: bool) -> None:
+        if self.metrics is None:
+            return
+        outcome = "healthy" if healthy else "unhealthy"
+        self.metrics.deployment_health_checks.labels(
+            runtime=adapter.name, outcome=outcome
+        ).inc()
+        if not healthy:
+            self.metrics.deployment_health_check_failures.labels(
+                runtime=adapter.name
+            ).inc()
+
+    async def _probe(self, adapter: RuntimeAdapter, endpoint: str):
+        if self.metrics is None:
+            return await adapter.check_health(endpoint)
+        started = time.monotonic()
+        try:
+            health = await adapter.check_health(endpoint)
+        except Exception:
+            self.metrics.deployment_health_check_failures.labels(
+                runtime=adapter.name
+            ).inc()
+            raise
+        finally:
+            self.metrics.deployment_health_check_duration.labels(
+                runtime=adapter.name
+            ).observe(time.monotonic() - started)
+        self._record_health(adapter, health.healthy)
+        return health
+
+    async def _start_worker(self, adapter: RuntimeAdapter, endpoint: str, config: dict):
+        if self.metrics is None:
+            return await adapter.start(endpoint, config)
+        started = time.monotonic()
+        try:
+            health = await adapter.start(endpoint, config)
+        except Exception:
+            self.metrics.deployment_health_check_failures.labels(
+                runtime=adapter.name
+            ).inc()
+            raise
+        finally:
+            self.metrics.deployment_health_check_duration.labels(
+                runtime=adapter.name
+            ).observe(time.monotonic() - started)
+        self._record_health(adapter, health.healthy)
+        return health

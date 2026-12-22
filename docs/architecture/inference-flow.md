@@ -22,3 +22,12 @@ Status: scaffold — design lands with implementation.
 
 If usage is missing, malformed, or the stream is interrupted, the row records
 that explicitly instead of estimating tokens.
+
+## Metrics (M9)
+
+The router records every request at the ASGI layer (duration through stream
+completion), plus inference outcomes, TTFT at the first non-empty content
+delta, authoritative token counts, per-request throughput, upstream failures,
+and accounting queue/delivery state. Missing usage is counted as unavailable,
+never as zero. `/metrics` is scraped by Prometheus (see
+`docs/operations/metrics.md`).

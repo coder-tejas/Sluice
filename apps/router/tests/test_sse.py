@@ -122,3 +122,34 @@ def test_malformed_json_event_is_forwarded():
 
     assert extractor.feed(event) == [event]
     assert extractor.usage is None
+
+
+def test_first_content_ignores_role_and_empty_deltas():
+    extractor = SseUsageExtractor(drop_internal_usage=True)
+
+    extractor.feed(_event({"choices": [{"delta": {"role": "assistant"}}]}))
+    extractor.feed(_event({"choices": [{"delta": {"content": ""}}]}))
+    extractor.feed(_event({"choices": [{"delta": {}, "finish_reason": None}]}))
+    assert extractor.first_content_seen is False
+
+    extractor.feed(_event({"choices": [{"delta": {"content": "x"}}]}))
+    assert extractor.first_content_seen is True
+
+
+def test_first_content_ignores_usage_only_event():
+    extractor = SseUsageExtractor(drop_internal_usage=True)
+
+    extractor.feed(
+        _event(
+            {
+                "choices": [],
+                "usage": {
+                    "prompt_tokens": 1,
+                    "completion_tokens": 2,
+                    "total_tokens": 3,
+                },
+            }
+        )
+    )
+
+    assert extractor.first_content_seen is False

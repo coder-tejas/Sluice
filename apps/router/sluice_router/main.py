@@ -8,7 +8,7 @@ from uuid import uuid4
 
 import httpx
 import structlog
-from fastapi import Depends, FastAPI, Header, Request
+from fastapi import Depends, FastAPI, Header, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import StreamingResponse
 from starlette.exceptions import HTTPException
@@ -32,6 +32,12 @@ from sluice_router.errors import (
     openai_error_handler,
     upstream_response,
     validation_error_handler,
+)
+from sluice_router.metrics import (
+    UPSTREAM_ENDPOINT,
+    InferenceTracker,
+    RouterMetrics,
+    RouterMetricsMiddleware,
 )
 from sluice_router.sse import SseUsageExtractor, StreamUsage, parse_usage
 
@@ -76,7 +82,7 @@ async def require_key(
     return info
 
 
-def build_accounting(settings) -> AccountingSink:
+def build_accounting(settings, metrics: RouterMetrics) -> AccountingSink:
     if not settings.internal_token:
         logger.warning("accounting_disabled", reason="SLUICE_INTERNAL_TOKEN is not set")
         return NullAccountingSink()
@@ -86,6 +92,7 @@ def build_accounting(settings) -> AccountingSink:
         queue_size=settings.accounting_queue_size,
         max_attempts=settings.accounting_max_attempts,
         shutdown_timeout=settings.accounting_shutdown_timeout,
+        metrics=metrics,
     )
 
 
@@ -101,8 +108,10 @@ def create_app(
     upstream_transport: httpx.AsyncBaseTransport | None = None,
     verifier: KeyVerifier | None = None,
     accounting: AccountingSink | None = None,
+    metrics: RouterMetrics | None = None,
 ) -> FastAPI:
     settings = get_settings()
+    router_metrics = metrics or RouterMetrics()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -116,7 +125,9 @@ def create_app(
             ttl=settings.auth_cache_ttl,
             timeout=settings.auth_timeout,
         )
-        app.state.accounting = accounting or build_accounting(settings)
+        app.state.metrics = router_metrics
+        app.state.accounting = accounting or build_accounting(settings, router_metrics)
+        router_metrics.bind_accounting_queue(app.state.accounting)
         await app.state.accounting.start()
         app.state.model_created = int(time.time())
         yield
@@ -125,6 +136,7 @@ def create_app(
         await app.state.verifier.aclose()
 
     app = FastAPI(title="Sluice Router", version="0.1.0", lifespan=lifespan)
+    app.add_middleware(RouterMetricsMiddleware, metrics=router_metrics)
     app.add_exception_handler(OpenAIError, openai_error_handler)
     app.add_exception_handler(HTTPException, http_error_handler)
     app.add_exception_handler(RequestValidationError, validation_error_handler)
@@ -132,6 +144,12 @@ def create_app(
     @app.get("/health")
     async def health():
         return {"status": "ok"}
+
+    @app.get("/metrics", include_in_schema=False)
+    async def prometheus_metrics():
+        return Response(
+            router_metrics.render(), media_type=router_metrics.content_type()
+        )
 
     @app.get("/v1/models")
     async def list_models(info: Annotated[KeyInfo, Depends(require_key)]):
@@ -151,79 +169,161 @@ def create_app(
     async def chat_completions(
         request: Request, info: Annotated[KeyInfo, Depends(require_key)]
     ):
+        tracker: InferenceTracker | None = None
         try:
-            body = await request.json()
-        except ValueError:
-            raise OpenAIError(
-                400, "Request body must be valid JSON", code="invalid_json"
-            )
-        if not isinstance(body, dict):
-            raise OpenAIError(
-                400, "Request body must be a JSON object", code="invalid_body"
-            )
-        if body.get("model") != settings.model_id:
-            raise OpenAIError(
-                404,
-                f"The model '{body.get('model')}' does not exist",
-                param="model",
-                code="model_not_found",
-            )
-        if not isinstance(body.get("messages"), list) or not body["messages"]:
-            raise OpenAIError(
-                400,
-                "You must provide a non-empty 'messages' array",
-                param="messages",
-                code="missing_messages",
-            )
+            try:
+                body = await request.json()
+            except ValueError:
+                raise OpenAIError(
+                    400, "Request body must be valid JSON", code="invalid_json"
+                )
+            if not isinstance(body, dict):
+                raise OpenAIError(
+                    400, "Request body must be a JSON object", code="invalid_body"
+                )
+            if body.get("model") != settings.model_id:
+                raise OpenAIError(
+                    404,
+                    f"The model '{body.get('model')}' does not exist",
+                    param="model",
+                    code="model_not_found",
+                )
+            if not isinstance(body.get("messages"), list) or not body["messages"]:
+                raise OpenAIError(
+                    400,
+                    "You must provide a non-empty 'messages' array",
+                    param="messages",
+                    code="missing_messages",
+                )
 
-        client: httpx.AsyncClient = request.app.state.http
-        accounting: AccountingSink = request.app.state.accounting
-        request_id = uuid4().hex
-        started_at = datetime.now(UTC)
-        started_monotonic = time.monotonic()
-        emitted = False
+            client: httpx.AsyncClient = request.app.state.http
+            accounting: AccountingSink = request.app.state.accounting
+            streaming = bool(body.get("stream"))
+            tracker = InferenceTracker(router_metrics, streaming)
+            request_id = uuid4().hex
+            started_at = datetime.now(UTC)
+            started_monotonic = time.monotonic()
+            emitted = False
 
-        async def emit(
-            outcome: str,
-            status_code: int | None,
-            usage: StreamUsage | None,
-            streaming: bool,
-            usage_status: str | None = None,
-        ) -> None:
-            nonlocal emitted
-            if emitted:
-                return
-            emitted = True
-            if usage_status is None:
-                usage_status = "complete" if usage is not None else "unavailable"
-            event = UsageEvent(
-                request_id=request_id,
-                api_key_id=info.key_id,
-                requested_model=body["model"],
-                streaming=streaming,
-                outcome=outcome,
-                status_code=status_code,
-                started_at=started_at,
-                completed_at=datetime.now(UTC),
-                duration_ms=int((time.monotonic() - started_monotonic) * 1000),
-                usage_status=usage_status,
-                prompt_tokens=getattr(usage, "prompt_tokens", None),
-                completion_tokens=getattr(usage, "completion_tokens", None),
-                total_tokens=getattr(usage, "total_tokens", None),
+            async def emit(
+                outcome: str,
+                status_code: int | None,
+                usage: StreamUsage | None,
+                usage_status: str | None = None,
+            ) -> None:
+                nonlocal emitted
+                if emitted:
+                    return
+                emitted = True
+                if usage_status is None:
+                    usage_status = "complete" if usage is not None else "unavailable"
+                event = UsageEvent(
+                    request_id=request_id,
+                    api_key_id=info.key_id,
+                    requested_model=body["model"],
+                    streaming=streaming,
+                    outcome=outcome,
+                    status_code=status_code,
+                    started_at=started_at,
+                    completed_at=datetime.now(UTC),
+                    duration_ms=int((time.monotonic() - started_monotonic) * 1000),
+                    usage_status=usage_status,
+                    prompt_tokens=getattr(usage, "prompt_tokens", None),
+                    completion_tokens=getattr(usage, "completion_tokens", None),
+                    total_tokens=getattr(usage, "total_tokens", None),
+                )
+                try:
+                    await accounting.record(event)
+                except Exception:
+                    logger.exception("usage_accounting_failed", request_id=request_id)
+
+            def track_failure(outcome: str) -> None:
+                tracker.finish(outcome, usage_status="unavailable")
+
+            if not streaming:
+                try:
+                    with router_metrics.upstream():
+                        upstream = await client.post("/v1/chat/completions", json=body)
+                except asyncio.CancelledError:
+                    await emit("client_disconnect", None, None)
+                    track_failure("client_disconnect")
+                    raise
+                except httpx.TimeoutException as exc:
+                    router_metrics.upstream_timeouts.labels(
+                        endpoint=UPSTREAM_ENDPOINT
+                    ).inc()
+                    await emit("timeout", None, None)
+                    track_failure("timeout")
+                    raise OpenAIError(
+                        502,
+                        f"Upstream model server unavailable: {exc}",
+                        type_="server_error",
+                        code="upstream_unavailable",
+                    )
+                except httpx.HTTPError as exc:
+                    router_metrics.upstream_errors.labels(
+                        endpoint=UPSTREAM_ENDPOINT, reason="transport"
+                    ).inc()
+                    await emit("upstream_error", None, None)
+                    track_failure("upstream_error")
+                    raise OpenAIError(
+                        502,
+                        f"Upstream model server unavailable: {exc}",
+                        type_="server_error",
+                        code="upstream_unavailable",
+                    )
+                except Exception:
+                    router_metrics.upstream_errors.labels(
+                        endpoint=UPSTREAM_ENDPOINT, reason="internal"
+                    ).inc()
+                    await emit("internal_error", None, None)
+                    track_failure("internal_error")
+                    raise
+
+                usage = (
+                    _usage_from_content(upstream.content)
+                    if upstream.status_code == 200
+                    else None
+                )
+                outcome = "success" if upstream.status_code == 200 else "upstream_error"
+                if upstream.status_code != 200:
+                    router_metrics.upstream_errors.labels(
+                        endpoint=UPSTREAM_ENDPOINT, reason="http_status"
+                    ).inc()
+                await emit(outcome, upstream.status_code, usage)
+                tracker.finish(outcome, usage=usage)
+                return upstream_response(upstream.status_code, upstream.content)
+
+            client_requested_usage = bool(
+                isinstance(body.get("stream_options"), dict)
+                and body["stream_options"].get("include_usage")
+            )
+            upstream_body = body
+            if not client_requested_usage:
+                options = body.get("stream_options")
+                options = dict(options) if isinstance(options, dict) else {}
+                options["include_usage"] = True
+                upstream_body = {**body, "stream_options": options}
+
+            req = client.build_request(
+                "POST",
+                "/v1/chat/completions",
+                json=upstream_body,
+                headers={"accept": "text/event-stream"},
             )
             try:
-                await accounting.record(event)
-            except Exception:
-                logger.exception("usage_accounting_failed", request_id=request_id)
-
-        if not body.get("stream"):
-            try:
-                upstream = await client.post("/v1/chat/completions", json=body)
+                with router_metrics.upstream():
+                    upstream = await client.send(req, stream=True)
             except asyncio.CancelledError:
-                await emit("client_disconnect", None, None, False)
+                await emit("client_disconnect", None, None)
+                track_failure("client_disconnect")
                 raise
             except httpx.TimeoutException as exc:
-                await emit("timeout", None, None, False)
+                router_metrics.upstream_timeouts.labels(
+                    endpoint=UPSTREAM_ENDPOINT
+                ).inc()
+                await emit("timeout", None, None)
+                track_failure("timeout")
                 raise OpenAIError(
                     502,
                     f"Upstream model server unavailable: {exc}",
@@ -231,7 +331,11 @@ def create_app(
                     code="upstream_unavailable",
                 )
             except httpx.HTTPError as exc:
-                await emit("upstream_error", None, None, False)
+                router_metrics.upstream_errors.labels(
+                    endpoint=UPSTREAM_ENDPOINT, reason="transport"
+                ).inc()
+                await emit("upstream_error", None, None)
+                track_failure("upstream_error")
                 raise OpenAIError(
                     502,
                     f"Upstream model server unavailable: {exc}",
@@ -239,107 +343,94 @@ def create_app(
                     code="upstream_unavailable",
                 )
             except Exception:
-                await emit("internal_error", None, None, False)
+                router_metrics.upstream_errors.labels(
+                    endpoint=UPSTREAM_ENDPOINT, reason="internal"
+                ).inc()
+                await emit("internal_error", None, None)
+                track_failure("internal_error")
                 raise
 
-            usage = (
-                _usage_from_content(upstream.content)
-                if upstream.status_code == 200
-                else None
-            )
-            outcome = "success" if upstream.status_code == 200 else "upstream_error"
-            await emit(outcome, upstream.status_code, usage, False)
-            return upstream_response(upstream.status_code, upstream.content)
-
-        client_requested_usage = bool(
-            isinstance(body.get("stream_options"), dict)
-            and body["stream_options"].get("include_usage")
-        )
-        upstream_body = body
-        if not client_requested_usage:
-            options = body.get("stream_options")
-            options = dict(options) if isinstance(options, dict) else {}
-            options["include_usage"] = True
-            upstream_body = {**body, "stream_options": options}
-
-        req = client.build_request(
-            "POST",
-            "/v1/chat/completions",
-            json=upstream_body,
-            headers={"accept": "text/event-stream"},
-        )
-        try:
-            upstream = await client.send(req, stream=True)
-        except asyncio.CancelledError:
-            await emit("client_disconnect", None, None, True)
-            raise
-        except httpx.TimeoutException as exc:
-            await emit("timeout", None, None, True)
-            raise OpenAIError(
-                502,
-                f"Upstream model server unavailable: {exc}",
-                type_="server_error",
-                code="upstream_unavailable",
-            )
-        except httpx.HTTPError as exc:
-            await emit("upstream_error", None, None, True)
-            raise OpenAIError(
-                502,
-                f"Upstream model server unavailable: {exc}",
-                type_="server_error",
-                code="upstream_unavailable",
-            )
-        except Exception:
-            await emit("internal_error", None, None, True)
-            raise
-
-        if upstream.status_code != 200:
-            try:
-                raw = await upstream.aread()
-            finally:
-                await upstream.aclose()
-            await emit("upstream_error", upstream.status_code, None, True)
-            return upstream_response(upstream.status_code, raw)
-
-        extractor = SseUsageExtractor(drop_internal_usage=not client_requested_usage)
-
-        async def relay():
-            outcome = "success"
-            try:
-                async for chunk in upstream.aiter_raw():
-                    for event in extractor.feed(chunk):
-                        yield event
-                trailing = extractor.flush()
-                if trailing:
-                    yield trailing
-                if not extractor.saw_done:
-                    outcome = "upstream_error"
-            except (asyncio.CancelledError, GeneratorExit):
-                outcome = "client_disconnect"
-                raise
-            except httpx.HTTPError:
-                outcome = "upstream_error"
-            except Exception:
-                outcome = "internal_error"
-                raise
-            finally:
+            if upstream.status_code != 200:
                 try:
+                    raw = await upstream.aread()
+                finally:
                     await upstream.aclose()
-                except Exception:
-                    logger.exception("upstream_close_failed", request_id=request_id)
-                if extractor.usage is not None:
-                    usage_status = "complete"
-                elif outcome == "success" and extractor.saw_done:
-                    usage_status = "unavailable"
-                else:
-                    usage_status = "incomplete"
-                await emit(outcome, 200, extractor.usage, True, usage_status)
+                router_metrics.upstream_errors.labels(
+                    endpoint=UPSTREAM_ENDPOINT, reason="http_status"
+                ).inc()
+                await emit("upstream_error", upstream.status_code, None)
+                tracker.finish("upstream_error", usage_status="unavailable")
+                return upstream_response(upstream.status_code, raw)
 
-        return StreamingResponse(
-            relay(),
-            media_type="text/event-stream",
-            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-        )
+            extractor = SseUsageExtractor(
+                drop_internal_usage=not client_requested_usage
+            )
+            ttft: float | None = None
+
+            async def relay():
+                outcome = "success"
+                nonlocal ttft
+                try:
+                    async for chunk in upstream.aiter_raw():
+                        for event in extractor.feed(chunk):
+                            if ttft is None and extractor.first_content_seen:
+                                ttft = tracker.elapsed
+                            yield event
+                    trailing = extractor.flush()
+                    if trailing:
+                        yield trailing
+                    if not extractor.saw_done:
+                        outcome = "upstream_error"
+                except (asyncio.CancelledError, GeneratorExit):
+                    outcome = "client_disconnect"
+                    raise
+                except httpx.HTTPError:
+                    router_metrics.upstream_errors.labels(
+                        endpoint=UPSTREAM_ENDPOINT, reason="stream"
+                    ).inc()
+                    outcome = "upstream_error"
+                except Exception:
+                    router_metrics.upstream_errors.labels(
+                        endpoint=UPSTREAM_ENDPOINT, reason="internal"
+                    ).inc()
+                    outcome = "internal_error"
+                    raise
+                finally:
+                    try:
+                        await upstream.aclose()
+                    except Exception:
+                        logger.exception("upstream_close_failed", request_id=request_id)
+                    if extractor.usage is not None:
+                        usage_status = "complete"
+                    elif outcome == "success" and extractor.saw_done:
+                        usage_status = "unavailable"
+                    else:
+                        usage_status = "incomplete"
+                    await emit(outcome, 200, extractor.usage, usage_status)
+                    tracker.finish(
+                        outcome,
+                        usage=extractor.usage,
+                        usage_status=usage_status,
+                        ttft=ttft,
+                    )
+
+            return StreamingResponse(
+                relay(),
+                media_type="text/event-stream",
+                headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+            )
+        except OpenAIError:
+            if tracker is not None:
+                tracker.finish("internal_error", usage_status="unavailable")
+            raise
+        except asyncio.CancelledError:
+            if tracker is not None:
+                tracker.finish("client_disconnect", usage_status="unavailable")
+            raise
+        except Exception:
+            if tracker is not None:
+                tracker.finish("internal_error", usage_status="unavailable")
+            raise
 
     return app
 

@@ -11,6 +11,10 @@ usage, the router asks llama.cpp for `stream_options.include_usage` internally
 and hides the usage-only SSE event, so the client contract is unchanged.
 Delivery is at-most-once with bounded retries; drops are logged.
 
+`GET /metrics` exposes HTTP, inference (including streaming TTFT and token
+throughput), upstream, and accounting-delivery metrics in Prometheus format.
+It is internal, unauthenticated, and must not be publicly exposed.
+
 Configuration:
 
 | Variable | Default | Purpose |
