@@ -1,7 +1,8 @@
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import DateTime, Integer, String, Text, func
+from sqlalchemy import DateTime, Integer, String, Text, func, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -20,6 +21,17 @@ class Model(Base):
     )
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     model_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    task: Mapped[str] = mapped_column(
+        String(64), nullable=False, server_default="custom"
+    )
+    # Extensible model metadata; "metadata" is reserved on SQLAlchemy classes.
+    metadata_json: Mapped[dict[str, Any]] = mapped_column(
+        "metadata",
+        JSONB,
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'::jsonb"),
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

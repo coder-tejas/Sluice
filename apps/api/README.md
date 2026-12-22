@@ -18,7 +18,7 @@ internal routing snapshot.
 | GET | `/v1/api-keys` | List keys (metadata only) |
 | DELETE | `/v1/api-keys/{id}` | Soft-revoke a key |
 | POST | `/v1/auth/verify` | Internal key verification for the router |
-| POST/GET | `/v1/models` | Register / list models |
+| POST/GET | `/v1/models` | Register / list models (task, metadata) |
 | GET/PATCH/DELETE | `/v1/models/{slug}` | Read / update / delete a model |
 | POST/GET | `/v1/models/{slug}/versions` | Register / list versions |
 | GET/DELETE | `/v1/models/{slug}/versions/{version}` | Read / delete a version |
@@ -31,16 +31,21 @@ internal routing snapshot.
 | GET | `/v1/usage/records` | Paginated usage ledger |
 | GET | `/v1/usage/summary` | Aggregated counts and token totals |
 | GET | `/v1/routing/snapshot` | Internal routing snapshot for the data plane |
+| GET | `/v1/runtimes` | Runtime capability catalogue |
 | GET | `/metrics` | Prometheus exposition (internal) |
 
-Registry rules: `model_type` is `traditional_ml`, `llm`, or `embedding`; version
-`runtime` is `sklearn` or `vllm`; `artifact_uri` is required; versions are
-immutable; the slug is derived from the name when omitted (D97–D103 in
-`decisions.md`).
+Registry rules: `model_type` is one of the supported categories (`llm`, `slm`,
+`embedding`, `reranking`, `vision`, `traditional_ml`, `custom`, ...); `task`
+defaults from `model_type` and is extensible; version `artifact_format`
+defaults from the artifact URI; optional checksums normalize to
+`sha256:<hex>`; `artifact_uri` is required; versions are immutable
+(D163–D168 in `decisions.md`).
 
-Deployment rules: `runtime` is `llama_cpp_external`; `worker_endpoint` must be
-an absolute http(s) URL; `runtime_config.capabilities` may list `chat` and/or
-`embeddings` (default `chat`); READY requires a healthy `/health` probe;
+Deployment rules: `runtime` must be an available adapter; `worker_endpoint` must
+be an absolute http(s) URL; `runtime_config.capabilities` may list `chat`
+and/or `embeddings` (default `chat`); the runtime must support the model task,
+artifact format, and declared protocols, otherwise creation returns 422; READY
+requires a healthy `/health` probe;
 deleting a model or version with deployments is blocked (409); the worker
 process is managed outside Sluice (D104–D113, D157 in `decisions.md`).
 

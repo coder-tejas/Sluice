@@ -24,6 +24,14 @@ Implemented in `apps/api` as schema → repository → service → route.
 - The router serves only registry/deployment-driven routes (M10); there is no
   static model configuration.
 
+## Universal model contracts (M13)
+
+Models carry a task and extensible metadata; versions carry artifact format,
+optional checksum/size, and metadata. Runtime adapters declare supported tasks,
+formats, protocols, and verified hardware, and deployment creation rejects
+incompatible combinations before writing a row. `GET /v1/runtimes` exposes the
+catalogue. See ADR-0006/0007 and `docs/architecture/universal-contracts.md`.
+
 ## Routing snapshot (M10)
 
 `GET /v1/routing/snapshot` is an internal-token protected view of the

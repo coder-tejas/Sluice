@@ -2,6 +2,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import (
+    BigInteger,
     DateTime,
     ForeignKey,
     Integer,
@@ -36,6 +37,18 @@ class ModelVersion(Base):
     # Supported runtimes per ADR-0002: sklearn, vllm.
     runtime: Mapped[str] = mapped_column(String(64), nullable=False)
     artifact_uri: Mapped[str] = mapped_column(Text, nullable=False)
+    artifact_format: Mapped[str] = mapped_column(
+        String(32), nullable=False, server_default="unknown"
+    )
+    artifact_checksum: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    artifact_size_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    metadata_json: Mapped[dict[str, Any]] = mapped_column(
+        "metadata",
+        JSONB,
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'::jsonb"),
+    )
     runtime_config: Mapped[dict[str, Any]] = mapped_column(
         JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
     )

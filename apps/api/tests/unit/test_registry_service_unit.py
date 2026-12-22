@@ -31,6 +31,8 @@ def _model(**kwargs) -> Model:
         "slug": "fraud-detector",
         "description": None,
         "model_type": "traditional_ml",
+        "task": "tabular",
+        "metadata_json": {},
         "created_at": datetime.now(UTC),
     }
     defaults.update(kwargs)
@@ -44,6 +46,10 @@ def _version(**kwargs) -> ModelVersion:
         "version": "1.0.0",
         "runtime": "sklearn",
         "artifact_uri": "s3://models/fraud/1.0.0/",
+        "artifact_format": "unknown",
+        "artifact_checksum": None,
+        "artifact_size_bytes": None,
+        "metadata_json": {},
         "runtime_config": {"n_estimators": 100},
         "created_at": datetime.now(UTC),
     }
@@ -79,6 +85,8 @@ def test_create_model_derives_slug():
         slug="fraud-detector-v2",
         description=None,
         model_type="traditional_ml",
+        task="tabular",
+        metadata={},
     )
     assert result.slug == "fraud-detector-v2"
     assert result.model_type == "traditional_ml"
@@ -171,7 +179,11 @@ def test_create_version_delegates_with_model_id():
         version="1.0.0",
         runtime="sklearn",
         artifact_uri="s3://models/fraud/1.0.0/",
+        artifact_format="unknown",
+        artifact_checksum=None,
+        artifact_size_bytes=None,
         runtime_config={"n_estimators": 100},
+        metadata={},
     )
     assert result.model_id == 7
 

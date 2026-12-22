@@ -9,12 +9,20 @@ worker, not the worker's lifetime.
 
 import httpx
 
-from app.runtime.base import WorkerHealth
+from app.runtime.base import RuntimeCapabilities, WorkerHealth
 
 
 class LlamaCppExternalRuntime:
     name = "llama_cpp_external"
     manages_processes = False
+    capabilities = RuntimeCapabilities(
+        tasks=frozenset({"text-generation", "embeddings"}),
+        artifact_formats=frozenset({"gguf"}),
+        protocols=frozenset({"openai_chat_completions", "openai_embeddings"}),
+        # Verified locally on CPU. Upstream supports GPU, but Sluice has not
+        # validated GPU workers, so the declaration stays honest.
+        hardware=frozenset({"cpu"}),
+    )
 
     def __init__(
         self,

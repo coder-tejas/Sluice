@@ -36,7 +36,7 @@ def _create_target(client, prefix: str) -> tuple[str, int]:
         json={
             "version": "1.0.0",
             "runtime": "vllm",
-            "artifact_uri": "s3://sluice/test/1.0.0/",
+            "artifact_uri": "s3://sluice/test/1.0.0/model.gguf",
         },
     )
     assert version.status_code == 201, version.text
@@ -114,6 +114,66 @@ def test_deployment_lifecycle(client, runtime):
         assert client.delete(f"/v1/models/{slug}").status_code == 204
     finally:
         client.delete(f"/v1/models/{slug}")
+
+
+def test_runtime_catalog_and_compatibility_rejection(client, runtime):
+    catalog = client.get("/v1/runtimes")
+    assert catalog.status_code == 200
+    entries = {item["name"]: item for item in catalog.json()}
+    llama = entries["llama_cpp_external"]
+    assert llama["artifact_formats"] == ["gguf"]
+    assert "text-generation" in llama["tasks"]
+    assert llama["hardware"] == ["cpu"]
+
+    slug = _slug("incompatible")
+    assert (
+        client.post(
+            "/v1/models",
+            json={"name": slug, "slug": slug, "model_type": "llm"},
+        ).status_code
+        == 201
+    )
+    onnx = client.post(
+        f"/v1/models/{slug}/versions",
+        json={
+            "version": "1.0.0",
+            "runtime": "vllm",
+            "artifact_uri": "s3://bucket/model.onnx",
+        },
+    )
+    rejected = client.post(
+        "/v1/deployments",
+        json=_payload(onnx.json()["id"], _slug("bad-format")),
+    )
+    assert rejected.status_code == 422
+    assert "artifact format" in rejected.text
+
+    embed_slug = _slug("embed-task")
+    assert (
+        client.post(
+            "/v1/models",
+            json={
+                "name": embed_slug,
+                "slug": embed_slug,
+                "model_type": "embedding",
+            },
+        ).status_code
+        == 201
+    )
+    embed_version = client.post(
+        f"/v1/models/{embed_slug}/versions",
+        json={
+            "version": "1.0.0",
+            "runtime": "vllm",
+            "artifact_uri": "s3://bucket/embed.gguf",
+        },
+    )
+    chat_only = client.post(
+        "/v1/deployments",
+        json=_payload(embed_version.json()["id"], _slug("bad-task")),
+    )
+    assert chat_only.status_code == 422
+    assert "requires deployment capabilities" in chat_only.text
 
 
 def test_unhealthy_worker_start_fails_and_recovers(client, runtime):

@@ -42,8 +42,10 @@ is [ADR-0005](../adr/ADR-0005-routing-snapshot.md).
 
 ## Workers
 
-The runtime is `llama_cpp_external`: Sluice attaches to a llama.cpp server it
-does not own. Deployments record the worker endpoint and capabilities
+Runtimes declare capabilities (tasks, artifact formats, protocols, verified
+hardware) through the runtime contract; the control plane rejects incompatible
+deployments before routing them. The currently available runtime is
+`llama_cpp_external`: Sluice attaches to a llama.cpp server it does not own. Deployments record the worker endpoint and capabilities
 (`chat`, `embeddings`, or both); readiness requires a healthy `GET /health`
 probe from the control plane. A deployment can set
 `runtime_config.upstream_model` when its llama.cpp `--alias` differs from the

@@ -24,17 +24,31 @@ async def _seed(url: str) -> dict:
     empty_slug = _name("empty")
     try:
         async with factory() as session:
-            model = Model(name=slug, slug=slug, model_type="llm")
+            model = Model(
+                name=slug,
+                slug=slug,
+                model_type="llm",
+                task="text-generation",
+                metadata_json={},
+            )
             session.add(model)
             await session.flush()
             version = ModelVersion(
                 model_id=model.id,
                 version="1.0.0",
                 runtime="llama_cpp_external",
-                artifact_uri="s3://sluice/test/1.0.0/",
+                artifact_uri="s3://sluice/test/1.0.0/model.gguf",
+                artifact_format="gguf",
                 runtime_config={"upstream_model": "version-alias"},
+                metadata_json={},
             )
-            empty_model = Model(name=empty_slug, slug=empty_slug, model_type="llm")
+            empty_model = Model(
+                name=empty_slug,
+                slug=empty_slug,
+                model_type="llm",
+                task="text-generation",
+                metadata_json={},
+            )
             session.add_all([version, empty_model])
             await session.flush()
 

@@ -7,6 +7,7 @@ from app.api.v1.health import router as health_router
 from app.api.v1.metadata import router as metadata_router
 from app.api.v1.models import router as models_router
 from app.api.v1.routing import router as routing_router
+from app.api.v1.runtimes import router as runtimes_router
 from app.api.v1.usage import router as usage_router
 
 router = APIRouter(prefix="/v1")
@@ -18,3 +19,4 @@ router.include_router(models_router)
 router.include_router(deployments_router)
 router.include_router(usage_router)
 router.include_router(routing_router)
+router.include_router(runtimes_router)

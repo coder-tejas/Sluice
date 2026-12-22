@@ -603,6 +603,38 @@ Last updated: 2026-12-22.
   production embedding traffic should use a model trained for retrieval.
   Status: Implemented for local development.
 
+- **D163. Sluice is a universal AI infrastructure platform.** The public
+  contract is "Any model. Any runtime. Anywhere."; OpenAI compatibility is one
+  protocol surface, not the product boundary. Status: Accepted.
+- **D164. Models and versions carry extensible contracts.** Models have a
+  task and JSON metadata; versions have artifact format, optional SHA-256,
+  size, and JSON metadata. Defaults are derived conservatively, never guessed
+  as universal compatibility. Status: Implemented (M13).
+- **D165. Model categories are broad and stable; architecture metadata is
+  extensible.** Model types cover LLM/SLM, embedding, reranking, vision,
+  speech, multimodal, traditional ML, and custom categories. Architecture,
+  tokenizer, precision, license, and provenance live in metadata rather than
+  new columns for every architecture. Status: Implemented.
+- **D166. Runtime capabilities are explicit declarations exposed by the API.**
+  Adapters declare tasks, artifact formats, protocols, and verified hardware;
+  deployment validation and `GET /v1/runtimes` use the same declaration.
+  Status: Implemented.
+- **D167. Compatibility failures are 422 before a deployment row is written.**
+  Unsupported task/format/protocol combinations fail fast; unknown artifact
+  formats are stored but not deployable until a runtime claims them. Status:
+  Implemented.
+- **D168. Artifact checksums are optional but normalized.** A provided value
+  becomes `sha256:<64 hex>`; no checksum is fabricated when absent. Status:
+  Implemented.
+- **D169. Runtime support is staged and honest.** A runtime is Available only
+  after an adapter and conformance tests; candidate names are Planned, not
+  support claims. GPU hardware is declared only after GPU verification.
+  Status: Implemented as a rule.
+- **D170. Control plane, data plane, and providers are separate contracts.**
+  Provider lifecycle never defines inference semantics; the router has no
+  synchronous database dependency. Status: Accepted; provider interfaces land
+  in M20+.
+
 ## 18. Deferred and open decisions
 
 | # | Question | Current stance | Needed before |
@@ -643,3 +675,6 @@ Last updated: 2026-12-22.
   PostgreSQL migration, Testcontainers suites, and Makefile targets.
 - M12 embeddings implemented; API suite 145 passing, router 82 passing, live
   embeddings and chat served by one worker, capability rejection verified.
+- M13 universal model contracts implemented; API suite 148 passing, router 82
+  passing, migration backfills verified, runtime catalogue and 422
+  compatibility enforcement verified against the live control plane.

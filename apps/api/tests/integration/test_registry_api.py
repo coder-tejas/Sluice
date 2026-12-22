@@ -148,10 +148,46 @@ def test_embedding_model_type_is_accepted(client):
     slug = f"embed-{uuid.uuid4().hex[:8]}"
     created = client.post(
         "/v1/models",
-        json={"name": "Embedding Model", "slug": slug, "model_type": "embedding"},
+        json={
+            "name": "Embedding Model",
+            "slug": slug,
+            "model_type": "embedding",
+            "metadata": {"family": "nomic-bert"},
+        },
     )
     assert created.status_code == 201, created.text
     assert created.json()["model_type"] == "embedding"
+    assert created.json()["task"] == "embeddings"
+    assert created.json()["metadata"] == {"family": "nomic-bert"}
+
+
+def test_artifact_metadata_and_checksum_are_persisted(client):
+    slug = f"artifact-{uuid.uuid4().hex[:8]}"
+    assert (
+        client.post(
+            "/v1/models",
+            json={"name": slug, "slug": slug, "model_type": "llm"},
+        ).status_code
+        == 201
+    )
+    checksum = "a" * 64
+    created = client.post(
+        f"/v1/models/{slug}/versions",
+        json={
+            "version": "1.0.0",
+            "runtime": "vllm",
+            "artifact_uri": "s3://bucket/model.gguf",
+            "artifact_checksum": checksum,
+            "artifact_size_bytes": 1234,
+            "metadata": {"quantization": "q4_k_m"},
+        },
+    )
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert body["artifact_format"] == "gguf"
+    assert body["artifact_checksum"] == f"sha256:{checksum}"
+    assert body["artifact_size_bytes"] == 1234
+    assert body["metadata"] == {"quantization": "q4_k_m"}
 
 
 def test_version_validation(client):

@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 
 from app.models.deployment import Deployment
+from app.models.model import Model
 from app.models.model_version import ModelVersion
 from app.runtime import RuntimeRegistry, WorkerHealth
 from app.schemas.deployment import DeploymentCreate
@@ -52,6 +53,15 @@ def _service(health: WorkerHealth | None = None):
     service = DeploymentService(session, RuntimeRegistry([runtime]))
     service.repo = AsyncMock()
     service.versions = AsyncMock()
+    session.get.return_value = Model(
+        id=1,
+        name="Demo",
+        slug="demo",
+        description=None,
+        model_type="llm",
+        task="text-generation",
+        metadata_json={},
+    )
     return session, service, runtime
 
 
@@ -68,7 +78,16 @@ def _create_payload(**kwargs) -> DeploymentCreate:
 
 def test_create_delegates_and_normalises_endpoint():
     _, service, _ = _service()
-    service.versions.get_by_id.return_value = ModelVersion(id=1)
+    service.versions.get_by_id.return_value = ModelVersion(
+        id=1,
+        model_id=1,
+        version="1.0.0",
+        runtime="vllm",
+        artifact_uri="s3://bucket/model.gguf",
+        artifact_format="gguf",
+        runtime_config={},
+        metadata_json={},
+    )
     service.repo.get_by_name.return_value = None
     service.repo.create.return_value = _deployment(worker_endpoint="http://worker:8080")
 
@@ -116,7 +135,16 @@ def test_create_unknown_version_is_not_found():
 
 def test_create_duplicate_name_conflicts():
     _, service, _ = _service()
-    service.versions.get_by_id.return_value = ModelVersion(id=1)
+    service.versions.get_by_id.return_value = ModelVersion(
+        id=1,
+        model_id=1,
+        version="1.0.0",
+        runtime="vllm",
+        artifact_uri="s3://bucket/model.gguf",
+        artifact_format="gguf",
+        runtime_config={},
+        metadata_json={},
+    )
     service.repo.get_by_name.return_value = _deployment()
 
     with pytest.raises(DuplicateDeploymentError):
@@ -125,7 +153,16 @@ def test_create_duplicate_name_conflicts():
 
 def test_create_maps_insert_race_to_version_not_found():
     session, service, _ = _service()
-    service.versions.get_by_id.return_value = ModelVersion(id=1)
+    service.versions.get_by_id.return_value = ModelVersion(
+        id=1,
+        model_id=1,
+        version="1.0.0",
+        runtime="vllm",
+        artifact_uri="s3://bucket/model.gguf",
+        artifact_format="gguf",
+        runtime_config={},
+        metadata_json={},
+    )
     service.repo.get_by_name.side_effect = [None, None]
     service.repo.create.side_effect = IntegrityError("INSERT", {}, Exception("fk"))
 

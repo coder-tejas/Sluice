@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.metrics import ApiMetrics
 from app.models.deployment import Deployment
+from app.models.model import Model
 from app.repositories.deployment import DeploymentRepository
 from app.repositories.model import ModelVersionRepository
 from app.runtime import RuntimeAdapter, RuntimeRegistry, UnknownRuntimeError
@@ -28,6 +29,14 @@ from app.services.capabilities import deployment_capabilities
 from app.services.endpoint import validate_worker_endpoint
 
 INTERRUPTED_REASON = "control plane restarted during a deployment transition"
+CAPABILITY_PROTOCOLS = {
+    "chat": "openai_chat_completions",
+    "embeddings": "openai_embeddings",
+}
+TASK_OPERATIONS = {
+    "text-generation": {"chat"},
+    "embeddings": {"embeddings"},
+}
 
 
 class DeploymentNotFoundError(Exception):
@@ -126,12 +135,37 @@ class DeploymentService:
         if not name:
             raise ValueError("name must not be blank")
         endpoint = validate_worker_endpoint(data.worker_endpoint)
-        deployment_capabilities(data.runtime_config)
-        self._adapter(data.runtime)
+        capabilities = deployment_capabilities(data.runtime_config)
+        adapter = self._adapter(data.runtime)
 
         version = await self.versions.get_by_id(data.model_version_id)
         if version is None:
             raise DeploymentVersionNotFoundError(data.model_version_id)
+        model = await self.session.get(Model, version.model_id)
+        if model is None:
+            raise DeploymentVersionNotFoundError(data.model_version_id)
+
+        runtime_capabilities = adapter.capabilities
+        if not runtime_capabilities.supports(
+            task=model.task, artifact_format=version.artifact_format
+        ):
+            raise ValueError(
+                f"runtime {adapter.name} does not support task "
+                f"'{model.task}' with artifact format "
+                f"'{version.artifact_format}'"
+            )
+        for capability in capabilities:
+            protocol = CAPABILITY_PROTOCOLS[capability]
+            if protocol not in runtime_capabilities.protocols:
+                raise ValueError(
+                    f"runtime {adapter.name} does not support {capability} inference"
+                )
+        required_operations = TASK_OPERATIONS.get(model.task, set())
+        if not required_operations.issubset(capabilities):
+            raise ValueError(
+                f"task '{model.task}' requires deployment capabilities: "
+                + ", ".join(sorted(required_operations))
+            )
         if await self.repo.get_by_name(name) is not None:
             raise DuplicateDeploymentError(name)
 

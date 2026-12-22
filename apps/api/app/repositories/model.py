@@ -17,12 +17,16 @@ class ModelRepository:
         slug: str,
         description: str | None,
         model_type: str,
+        task: str,
+        metadata: dict[str, Any],
     ) -> Model:
         entry = Model(
             name=name,
             slug=slug,
             description=description,
             model_type=model_type,
+            task=task,
+            metadata_json=metadata,
         )
         self.session.add(entry)
         await self.session.commit()
@@ -61,14 +65,22 @@ class ModelVersionRepository:
         version: str,
         runtime: str,
         artifact_uri: str,
+        artifact_format: str,
+        artifact_checksum: str | None,
+        artifact_size_bytes: int | None,
         runtime_config: dict[str, Any],
+        metadata: dict[str, Any],
     ) -> ModelVersion:
         entry = ModelVersion(
             model_id=model_id,
             version=version,
             runtime=runtime,
             artifact_uri=artifact_uri,
+            artifact_format=artifact_format,
+            artifact_checksum=artifact_checksum,
+            artifact_size_bytes=artifact_size_bytes,
             runtime_config=runtime_config,
+            metadata_json=metadata,
         )
         self.session.add(entry)
         await self.session.commit()

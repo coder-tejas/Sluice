@@ -1,9 +1,10 @@
-from app.runtime.base import RuntimeAdapter, WorkerHealth
+from app.runtime.base import RuntimeAdapter, RuntimeCapabilities, WorkerHealth
 from app.runtime.llama_cpp import LlamaCppExternalRuntime
 
 __all__ = [
     "LlamaCppExternalRuntime",
     "RuntimeAdapter",
+    "RuntimeCapabilities",
     "RuntimeRegistry",
     "UnknownRuntimeError",
     "WorkerHealth",

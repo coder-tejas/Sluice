@@ -19,9 +19,32 @@ from app.schemas.model import (
     ModelUpdate,
     ModelVersionCreate,
     ModelVersionRead,
+    derive_task,
 )
+from app.services.artifacts import derive_artifact_format
 
-MODEL_TYPES = frozenset({"traditional_ml", "llm", "embedding"})
+MODEL_TYPES = frozenset(
+    {
+        "llm",
+        "slm",
+        "embedding",
+        "reranking",
+        "vision",
+        "object_detection",
+        "segmentation",
+        "image_generation",
+        "audio_generation",
+        "speech_recognition",
+        "text_to_speech",
+        "multimodal",
+        "time_series",
+        "classification",
+        "regression",
+        "recommendation",
+        "traditional_ml",
+        "custom",
+    }
+)
 RUNTIMES = frozenset({"sklearn", "vllm"})
 MAX_SLUG_LENGTH = 128
 _UNSAFE_SLUG = re.compile(r"[^a-z0-9]+")
@@ -105,12 +128,15 @@ class RegistryService:
         slug = data.slug or slugify(data.name)
         if not slug:
             raise ValueError("name must contain at least one alphanumeric character")
+        task = data.task or derive_task(data.model_type)
         try:
             entry = await self.models.create(
                 name=data.name.strip(),
                 slug=slug,
                 description=data.description,
                 model_type=data.model_type,
+                task=task,
+                metadata=data.metadata,
             )
         except IntegrityError:
             await self.session.rollback()
@@ -158,13 +184,20 @@ class RegistryService:
     ) -> ModelVersionRead:
         model = await self._get_model(slug)
         self._validate_version(data.version, data.runtime, data.artifact_uri)
+        artifact_format = data.artifact_format or derive_artifact_format(
+            data.artifact_uri.strip()
+        )
         try:
             entry = await self.versions.create(
                 model_id=model.id,
                 version=data.version,
                 runtime=data.runtime,
                 artifact_uri=data.artifact_uri.strip(),
+                artifact_format=artifact_format,
+                artifact_checksum=data.artifact_checksum,
+                artifact_size_bytes=data.artifact_size_bytes,
                 runtime_config=data.runtime_config,
+                metadata=data.metadata,
             )
         except IntegrityError:
             await self.session.rollback()

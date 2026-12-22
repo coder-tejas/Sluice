@@ -259,7 +259,7 @@ def test_usage_preserved_when_attribution_is_deleted(client):
         json={
             "version": "1.0.0",
             "runtime": "vllm",
-            "artifact_uri": "s3://sluice/usage/1.0.0/",
+            "artifact_uri": "s3://sluice/usage/1.0.0/model.gguf",
         },
     )
     version_id = version.json()["id"]

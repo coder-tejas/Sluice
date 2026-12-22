@@ -1,13 +1,17 @@
 # Sluice
 
-> **Early Development** — the control plane, router, and P0 inference path are
-> implemented and verified locally; cloud infrastructure remains planned.
+**Any model. Any runtime. Anywhere.**
 
-Sluice is a production-oriented platform for registering, deploying,
-serving, monitoring, evaluating, and operating ML and LLM models at scale,
-built to demonstrate ML/LLM inference infrastructure, backend engineering,
-distributed systems, Kubernetes, AWS, DevOps, MLOps, observability, and
-reliability engineering.
+_Let intelligence flow._
+
+Sluice is a unified AI infrastructure platform for importing, optimizing,
+deploying, serving, and monitoring models across runtimes, hardware, and
+clouds. The current implementation includes the control plane, registry,
+deployment lifecycle, OpenAI-compatible chat/embedding router, token
+accounting, and observability; cloud provisioning and additional runtimes are
+planned.
+
+See `VISION.md` for the product contract and honest support status.
 
 ## Architecture overview
 

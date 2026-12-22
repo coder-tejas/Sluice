@@ -50,7 +50,13 @@ async def _seed(url: str) -> tuple[int, int, str]:
     engine, factory = make_session_factory(url)
     try:
         async with factory() as session:
-            model = Model(name=slug, slug=slug, model_type="llm")
+            model = Model(
+                name=slug,
+                slug=slug,
+                model_type="llm",
+                task="text-generation",
+                metadata_json={},
+            )
             session.add(model)
             await session.flush()
             version = ModelVersion(
@@ -58,7 +64,9 @@ async def _seed(url: str) -> tuple[int, int, str]:
                 version="1.0.0",
                 runtime="vllm",
                 artifact_uri="s3://sluice/test/1.0.0/",
+                artifact_format="gguf",
                 runtime_config={},
+                metadata_json={},
             )
             session.add(version)
             await session.commit()

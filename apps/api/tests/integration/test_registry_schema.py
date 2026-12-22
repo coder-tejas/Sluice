@@ -20,6 +20,8 @@ def _model(slug: str, name: str = "Fraud Detector") -> Model:
         slug=slug,
         description="Detects fraudulent transactions",
         model_type="traditional_ml",
+        task="tabular",
+        metadata_json={},
     )
 
 
@@ -29,6 +31,10 @@ def _version(model_id: int, version: str = "1.0.0") -> ModelVersion:
         version=version,
         runtime="sklearn",
         artifact_uri=f"s3://models/fraud/{version}/",
+        artifact_format="joblib",
+        artifact_checksum=None,
+        artifact_size_bytes=None,
+        metadata_json={},
         runtime_config={"n_estimators": 100},
     )
 

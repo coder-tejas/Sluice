@@ -1,46 +1,90 @@
 # Sluice — Roadmap
 
-Milestones are vertical slices, ordered by the demo-critical path (decision
-D2). A milestone is **done** only when it is implemented, tested, and verified
-against the honest-scope rule (D4). Design detail lives in `decisions.md` and
-`docs/adr/`; this file only tracks order and state.
+**Any model. Any runtime. Anywhere.**
 
-Status values: **Done**, **In progress**, **Next**, **Planned**, **Deferred**.
+Milestones are vertical slices ordered by dependency, not feature count. A
+milestone is **done** only when implemented, tested, and verified against the
+honest-scope rule (D4). Design detail lives in `decisions.md`, `VISION.md`, and
+`docs/adr/`; this file tracks order and state.
 
-## P0 — resume-project target
+Status values: **Done**, **In progress**, **Next**, **Planned**, **Blocked**,
+**Deferred**.
+
+## P0 — resume-project foundation
 
 | # | Milestone | Scope | Status |
 |---|---|---|---|
 | M1 | Workspace foundation | uv/pnpm workspace, configs, docs skeleton | Done |
-| M2 | API foundation | settings, sync + async DB, sessions, errors, request IDs, logging, `system_metadata` | Done |
-| M3 | Metadata CRUD slice | schema → repository → service → route proof, Alembic | Done |
-| M4 | Registry schema | `models`, `model_versions` tables, ADR-0002, constraints | Done |
-| M4a | Data plane | router, `GET /v1/models`, chat completions (stream + non-stream), OpenAI errors, llama.cpp compose stack | Done |
-| M5 | API keys + router auth | hashed keys, create/list/revoke, `/v1/auth/verify`, router bearer enforcement + TTL cache | Done |
-| M6 | Registry CRUD | model + version create/read/list/update/delete with validation | Done |
-| M7 | Deployments | deployment records, state machine, start/stop/delete/status, worker health, O4 integrity | Done |
-| M8 | Token accounting | per-request usage ledger, streaming + non-streaming capture, usage API | Done |
-| M9 | Core metrics | Prometheus `/metrics`, inference/accounting/deployment metrics, dashboards, alerts | Done |
-| M10 | Registry-driven routing | router selects worker from registry/deployment state (O5) | Done |
-| M11 | CI enforcement | lint + pytest (Testcontainers) in GitHub Actions (D86) | Done |
+| M2 | API foundation | settings, DB sessions, errors, request ids, logging | Done |
+| M3 | Metadata CRUD slice | schema → repository → service → route, Alembic | Done |
+| M4 | Registry schema | model/version tables, ADR-0002, constraints | Done |
+| M4a | Data plane | router, models, chat completions, llama.cpp stack | Done |
+| M5 | API keys + router auth | hashed keys, verification, TTL cache | Done |
+| M6 | Registry CRUD | model/version lifecycle and validation | Done |
+| M7 | Deployments | state machine, worker health, integrity | Done |
+| M8 | Token accounting | usage ledger, streaming capture, usage API | Done |
+| M9 | Core metrics | Prometheus, Grafana, alerts | Done |
+| M10 | Registry-driven routing | snapshot routing, failover, cooldown | Done |
+| M11 | CI enforcement | lint + Testcontainers pytest in GitHub Actions | Done |
+| M12 | Embeddings API | `/v1/embeddings`, deployment capabilities | Done |
 
-## P1 — after P0
+## P1 — universal model and runtime foundation
 
 | # | Milestone | Scope | Status |
 |---|---|---|---|
-| M12 | Embeddings API | `/v1/embeddings`, capability-aware deployments, usage/metrics | Done |
-| — | Legacy completions | `/v1/completions` (stream + non-stream) | Planned |
-| — | Sampling params | OpenAI parameter parity and validation | Planned |
-| — | Tool calling and JSON mode | Structured outputs on chat | Planned |
-| — | Backpressure and queues | Bounded admission, 429/503 policy | Planned |
-| — | MinIO artifacts | Upload and artifact-backed versions | Planned |
-| — | Benchmark harness | Repeatable throughput/latency runs | Planned |
-| — | Operator dashboard | Registry/deployment/routing operations view | Planned |
+| M13 | Universal model contracts | tasks, artifact metadata, runtime capability catalogue, compatibility checks | Done |
+| M14 | Artifact management | uploads, checksums, S3/MinIO, signed access, cache/quota foundations | Next |
+| M15 | vLLM runtime | adapter, conformance tests, managed/external worker path | Planned |
+| M16 | ONNX Runtime | adapter for ONNX artifacts and generic prediction | Planned |
+| M17 | Scikit-learn / traditional ML | artifact validation and prediction protocol | Planned |
+| M18 | Custom container runtime | bring-your-own-image contract and isolation baseline | Planned |
+| M19 | Generalized inference protocols | completions, reranking, classification, generic `/v1/predict`; folds in legacy completions | Planned |
 
-## P2 — later
+## P2 — infrastructure and orchestration
 
-`n`, logprobs, cancellation endpoint, vision, canary, caching, OpenTelemetry,
-CLI, Kubernetes manifests, Terraform modules, eval harness.
+| # | Milestone | Scope | Status |
+|---|---|---|---|
+| M20 | Cloud provider contract | regions, instance types, credentials, lifecycle, cost interface | Planned |
+| M21 | AWS provisioning foundation | IAM, VPC, EC2, ECR, S3, Terraform/OpenTofu; approval-gated | Planned |
+| M22 | Managed EC2 deployment lifecycle | provision → register → health → drain → terminate | Planned |
+| M23 | Kubernetes and Helm | manifests/chart, GPU device plugins, local kind verification | Planned |
+| M24 | GPU-aware scheduling | resource matching, placement, multi-GPU constraints | Planned |
+| M25 | Backpressure and limits | concurrency, bounded queues, deadlines, 429/503 policy | Planned |
+| M26 | Autoscaling and reconciliation | durable operations, replicas, draining, recovery | Planned |
+
+## P3 — optimization and benchmarking
+
+| # | Milestone | Scope | Status |
+|---|---|---|---|
+| M27 | Reproducible benchmarking | config capture, raw results, latency/throughput/cost | Planned |
+| M28 | Optimization job framework | durable jobs, artifact transformations, provenance | Planned |
+| M29 | Quantization and conversion | GGUF/ONNX/quantization via established libraries | Planned |
+| M30 | Runtime/hardware recommendation | evidence-driven compatible combinations | Planned |
+| M31 | Additional optimized runtimes | SGLang, TensorRT-LLM, specialized runtimes after validation | Planned |
+
+## P4 — training and platform
+
+| # | Milestone | Scope | Status |
+|---|---|---|---|
+| M32 | Dataset registry | metadata, provenance, privacy boundaries | Planned |
+| M33 | Training job orchestration | submission, status, cancellation, checkpoints | Planned |
+| M34 | Traditional ML and PyTorch training | isolated training workers | Planned |
+| M35 | LoRA / QLoRA fine-tuning | adapter artifacts as new versions | Planned |
+| M36 | Distributed training integration | Ray/FSDP/DeepSpeed after single-node proof | Planned |
+| M37 | Generalized resource accounting | compute/storage/network alongside token usage | Planned |
+| M38 | Cost estimation and budgets | estimates vs provider-confirmed charges | Planned |
+| M39 | Tenant isolation and authorization | projects, quotas, audit, scoped credentials | Planned |
+| M40 | Management dashboard | real registry/deployment/runtime operations only | Planned |
+| M41 | CLI and SDK | stable API wrappers after API stabilization | Planned |
+| M42 | GCP provider | provider contract conformance | Planned |
+| M43 | Additional providers | Azure, RunPod, Lambda, Vast, private clusters | Planned |
+| M44 | Production readiness | SLOs, runbooks, disaster recovery, security review | Planned |
+
+## Cross-cutting rules
+
+Security, testing, documentation, observability, and resource cleanup are
+milestone acceptance criteria, not a final phase. Every milestone must record
+what is Implemented, Verified, Experimental, Blocked, or Planned.
 
 ## Known cleanup (non-blocking)
 

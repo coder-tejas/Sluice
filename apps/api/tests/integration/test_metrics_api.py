@@ -64,7 +64,7 @@ def _target(client, prefix: str) -> tuple[str, int]:
         json={
             "version": "1.0.0",
             "runtime": "vllm",
-            "artifact_uri": "s3://sluice/test/1.0.0/",
+            "artifact_uri": "s3://sluice/test/1.0.0/model.gguf",
         },
     )
     return slug, version.json()["id"]

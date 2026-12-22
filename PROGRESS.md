@@ -7,6 +7,103 @@ Last updated: 2026-12-22
 
 ---
 
+## Checkpoint: M13 complete — universal model contracts (2026-12-22)
+
+Baseline note: local HEAD before M13 was `2a926e0` (M12 embeddings), not
+`c502736`; M12 was preserved rather than discarded. The M12 local commit had not
+been pushed.
+
+### Verified
+
+| Check | Command | Result |
+|---|---|---|
+| API | `apps/api` → `../../.venv/bin/python -m pytest tests -q` | 148 passed |
+| Router | repo root → `.venv/bin/python -m pytest apps/router/tests -q` | 82 passed |
+| Migration cycle | `test_migration_cycle_from_scratch` (downgrade base → upgrade head) | passed |
+| Schema drift | `alembic check` | no new operations |
+| Lint | `ruff check apps/api apps/router` | clean |
+| Format | `ruff format --check apps/api apps/router` | clean |
+| Compose | `docker compose config -q` | valid |
+
+Live stack after rebuilding the API image:
+
+- `GET /v1/runtimes` returned `llama_cpp_external` with tasks
+  `text-generation`, `embeddings`; format `gguf`; OpenAI chat/embedding
+  protocols; hardware `cpu`.
+- Existing models were backfilled to task `text-generation`; existing demo
+  version backfilled to `gguf`.
+- Creating an `image-classification`/`onnx` version succeeded (metadata is
+  stored, not falsely reinterpreted), and deploying it returned 422 with the
+  runtime/task/format incompatibility message before any row was written.
+- Chat and embeddings both still returned 200 on the demo worker.
+- Test resources created for the compatibility check were deleted.
+
+### Completed this session
+
+- **VISION.md** establishes "Any model. Any runtime. Anywhere." and the layered
+  platform contract, with explicit support labels and non-goals.
+- **Roadmap rebuilt** around universal contracts, artifacts, runtimes,
+  providers, scheduling, benchmarking, optimization, training, and platform
+  concerns. Completed M1–M12 preserved; M13 added; next is M14.
+- **Registry contract (M13):**
+  - `models.task` and extensible `models.metadata`.
+  - `model_versions.artifact_format`, optional normalized SHA-256 checksum,
+    size, and extensible metadata.
+  - Conservative derivation from model type and artifact URI, with explicit
+    overrides.
+  - New Alembic migration with backfills from existing model types, URI
+    suffixes, and llama.cpp deployments.
+- **Runtime capability contract:** `RuntimeCapabilities` on adapters, consumed
+  by `GET /v1/runtimes` and deployment validation. llama.cpp declares only
+  verified CPU/GGUF/chat/embeddings capabilities.
+- **Compatibility enforcement:** deployment creation rejects unsupported task,
+  artifact format, protocol, or task/capability combinations with 422 before
+  insert.
+- **Architecture docs/ADRs:** universal contracts, runtime matrix, provider
+  matrix, threat model, ADR-0006/0007/0008, decisions D163–D170.
+- Tests added for artifact derivation, registry metadata/checksum persistence,
+  runtime catalogue, and incompatible deployment rejection.
+
+### Performance and cardinality
+
+- Compatibility adds one `models` lookup during deployment creation only. The
+  router and inference hot path are unchanged.
+- No new metric labels or high-cardinality identifiers. Metadata is returned
+  from the API, never used as a metric label.
+
+### Security considerations
+
+- Compatibility checks use declarative metadata; the control plane still never
+  downloads, deserializes, or executes artifacts.
+- Checksums are normalized only when supplied; no checksum is fabricated.
+- Artifact URIs remain untrusted strings. Signature verification, signed
+  access, and artifact download isolation remain M14 work.
+- Threat model and residual multi-tenancy risks are documented in
+  `docs/security/threat-model.md`.
+
+### Remaining limitations
+
+- Compatibility is declaration-based. A correct declaration can still point at
+  a broken artifact; runtime probing arrives with artifact management and
+  conformance work.
+- Metadata contents (license, tokenizer, schemas) are stored but not
+  semantically validated yet.
+- Artifact formats without a claimed runtime remain non-deployable; there is no
+  update endpoint for an existing immutable version.
+- Only llama.cpp is Available; vLLM/ONNX/sklearn/container runtimes are
+  Planned, not implemented.
+- No artifact upload, checksum verification against bytes, storage quotas, or
+  signed URLs yet.
+- The earlier CI run on `c502736` hung in the API-test step and was cancelled;
+  local lint and both suites pass, but remote CI reliability still needs work.
+
+### Next incomplete milestone
+
+**M14 — Universal artifact management**: uploads, checksums, S3/MinIO storage,
+signed access, cache/quota foundations, and artifact integrity verification.
+
+---
+
 ## Checkpoint: M12 complete — embeddings (2026-12-22)
 
 ### Verified

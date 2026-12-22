@@ -3,6 +3,9 @@
 An adapter owns the semantics it can actually honour. A runtime that does not
 manage processes must never claim it started or stopped one: it can only
 verify that an externally managed worker is reachable and healthy.
+
+Capabilities are explicit declarations, not guesses: they describe what this
+adapter has been implemented and verified to accept.
 """
 
 from dataclasses import dataclass
@@ -15,10 +18,22 @@ class WorkerHealth:
     reason: str | None = None
 
 
+@dataclass(frozen=True)
+class RuntimeCapabilities:
+    tasks: frozenset[str]
+    artifact_formats: frozenset[str]
+    protocols: frozenset[str]
+    hardware: frozenset[str]
+
+    def supports(self, *, task: str, artifact_format: str) -> bool:
+        return task in self.tasks and artifact_format in self.artifact_formats
+
+
 class RuntimeAdapter(Protocol):
     name: str
     #: True only when this adapter launches and terminates the worker process.
     manages_processes: bool
+    capabilities: RuntimeCapabilities
 
     async def check_health(self, endpoint: str) -> WorkerHealth:
         """Probe a worker endpoint without changing deployment state."""
