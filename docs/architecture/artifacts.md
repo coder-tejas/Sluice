@@ -42,6 +42,19 @@ sizes, SHA-256 values, and object keys. Paths must be relative, unique, and free
 of traversal segments. Bundles are storage-valid but runtimes may not execute
 them; `llama_cpp_external` currently declares no bundle support.
 
+## Worker cache foundation
+
+`ArtifactCache` provides checksum-keyed local storage for future runtimes that
+download artifacts. It:
+
+- Deduplicates concurrent downloads per digest with an async lock.
+- Writes to a temporary file and verifies SHA-256/size before atomic rename.
+- Evicts least-recently-used files to a configured byte limit.
+- Rejects digest path injection and removes partial files on failure.
+
+It is not yet wired into llama.cpp, because that worker still consumes a
+baked-in model and does not download artifacts through Sluice.
+
 ## Registry integration
 
 `model_versions.artifact_id` links a ready managed artifact. The version

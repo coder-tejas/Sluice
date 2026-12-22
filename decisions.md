@@ -671,6 +671,15 @@ Last updated: 2026-12-22.
 - **D181. AWS S3 production compatibility remains unverified.** No paid AWS
   resources or credentials are used during development. Status: Explicitly
   unverified.
+- **D182. Worker artifact caching is checksum-keyed, atomic, deduplicated, and
+  bounded.** A cache foundation verifies bytes before atomic rename, shares one
+  in-flight download per digest, and evicts least-recently-used files to a byte
+  limit. Runtime integration is deferred until a runtime loads artifacts.
+  Status: Implemented as a foundation.
+- **D183. Deployment lifecycle paths must release row locks before returning or
+  propagating errors.** Early in-progress returns and exception paths now roll
+  back explicitly; leaving the transaction open deadlocked concurrent starts
+  and was the root cause of the CI suite hang. Status: Implemented.
 
 ## 18. Deferred and open decisions
 
@@ -715,6 +724,7 @@ Last updated: 2026-12-22.
 - M13 universal model contracts implemented; API suite 148 passing, router 82
   passing, migration backfills verified, runtime catalogue and 422
   compatibility enforcement verified against the live control plane.
-- M14 artifact management implemented; API suite 160 passing, router 82
+- M14 artifact management implemented; API suite 165 passing, router 82
   passing, 469 MiB GGUF uploaded/verified through a real S3-compatible backend,
-  referenced-deletion and checksum-mismatch paths verified.
+  referenced-deletion and checksum-mismatch paths verified, concurrent
+  deployment deadlock fixed.

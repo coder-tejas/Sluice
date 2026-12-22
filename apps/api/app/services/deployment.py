@@ -89,6 +89,7 @@ def _track(operation: str):
                 return await fn(self, *args, **kwargs)
             except Exception:
                 outcome = "error"
+                await self.session.rollback()
                 raise
             finally:
                 self.metrics.deployment_operations.labels(
@@ -239,7 +240,7 @@ class DeploymentService:
             entry.last_health_check_at = self._now()
             await self.repo.save(entry)
 
-        return DeploymentStatus(
+        result = DeploymentStatus(
             id=entry.id,
             desired_state=entry.desired_state,
             observed_state=entry.observed_state,
@@ -249,6 +250,8 @@ class DeploymentService:
             last_health_check_at=entry.last_health_check_at,
             failure_reason=entry.failure_reason,
         )
+        await self.session.rollback()
+        return result
 
     @_track("start")
     async def start(self, deployment_id: int) -> LifecycleResult:
@@ -257,7 +260,9 @@ class DeploymentService:
             raise DeploymentNotFoundError(deployment_id)
 
         if entry.observed_state == "starting":
-            return LifecycleResult(self._read(entry), in_progress=True)
+            result = LifecycleResult(self._read(entry), in_progress=True)
+            await self.session.rollback()
+            return result
         if entry.observed_state == "stopping":
             raise InvalidTransitionError(entry.observed_state, "start")
 
@@ -291,7 +296,9 @@ class DeploymentService:
         if entry is None:
             raise DeploymentNotFoundError(deployment_id)
         if entry.observed_state != "starting":
-            return LifecycleResult(self._read(entry), in_progress=True)
+            result = LifecycleResult(self._read(entry), in_progress=True)
+            await self.session.rollback()
+            return result
 
         entry.last_health_check_at = self._now()
         if health.healthy:
@@ -312,12 +319,16 @@ class DeploymentService:
             raise DeploymentNotFoundError(deployment_id)
 
         if entry.observed_state == "stopping":
-            return LifecycleResult(self._read(entry), in_progress=True)
+            result = LifecycleResult(self._read(entry), in_progress=True)
+            await self.session.rollback()
+            return result
         if entry.observed_state == "stopped":
             if entry.desired_state != "stopped":
                 entry.desired_state = "stopped"
                 await self.repo.save(entry)
-            return LifecycleResult(self._read(entry))
+            result = LifecycleResult(self._read(entry))
+            await self.session.rollback()
+            return result
         if entry.observed_state != "ready":
             raise InvalidTransitionError(entry.observed_state, "stop")
 

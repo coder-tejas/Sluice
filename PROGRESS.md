@@ -13,7 +13,7 @@ Last updated: 2026-12-22
 
 | Check | Command | Result |
 |---|---|---|
-| API | `apps/api` → `../../.venv/bin/python -m pytest tests -q` | 160 passed |
+| API | `apps/api` → `../../.venv/bin/python -m pytest tests -q` | 165 passed |
 | Router | repo root → `.venv/bin/python -m pytest apps/router/tests -q` | 82 passed |
 | Migration cycle | downgrade base → upgrade head | passed |
 | Schema drift | `alembic check` | no new operations |
@@ -114,8 +114,11 @@ Residual:
 - No Hugging Face or remote-HTTPS import yet; no SSRF-exposed importer exists.
 - Upload + verification throughput is single-host local S3-compatible storage,
   not a cloud benchmark.
-- The earlier CI run on `c502736` hung in its API-test step and was cancelled;
-  local suites pass, but remote CI reliability still needs investigation.
+- The earlier CI run on `c502736` hung in its API-test step. Root cause was
+  located: deployment lifecycle early returns and exception paths held
+  PostgreSQL row locks until the request session closed, deadlocking concurrent
+  start/stop tests. Those paths now roll back; the full suite runs clean in
+  ~35 s. Remote CI has not been rerun because this work is unpushed.
 
 ### Next incomplete milestone
 

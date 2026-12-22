@@ -483,5 +483,10 @@ def test_arbitrary_paths_do_not_become_labels():
     metrics = run(scenario())
 
     rendered = metrics.render().decode()
-    assert "arbitrary" not in rendered
-    assert "123" not in rendered
+    labels = [
+        str(value)
+        for family in text_string_to_metric_families(rendered)
+        for sample in family.samples
+        for value in sample.labels.values()
+    ]
+    assert all("arbitrary" not in value and "123" not in value for value in labels)
