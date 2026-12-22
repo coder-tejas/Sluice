@@ -1,14 +1,13 @@
-import secrets
 from datetime import datetime
 from time import monotonic
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Query, Response
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.exceptions import HTTPException
 
-from app.core.config import get_settings
 from app.core.database_async import get_async_db
+from app.core.internal_auth import InternalAuth
 from app.core.metrics import METRICS
 from app.repositories.usage import UsageFilters
 from app.schemas.usage import (
@@ -23,23 +22,6 @@ from app.services.usage import UsageConflictError, UsageService, UsageValidation
 router = APIRouter(prefix="/usage", tags=["Usage"])
 
 DbSession = Annotated[AsyncSession, Depends(get_async_db)]
-
-
-def require_internal_token(
-    x_internal_token: Annotated[str | None, Header()] = None,
-) -> None:
-    """Usage ingestion is internal: router → control plane only."""
-    expected = get_settings().internal_token
-    if not expected:
-        raise HTTPException(
-            status_code=503,
-            detail="usage ingestion is disabled; set SLUICE_INTERNAL_TOKEN",
-        )
-    if not secrets.compare_digest(x_internal_token or "", expected):
-        raise HTTPException(status_code=401, detail="invalid internal token")
-
-
-InternalAuth = Annotated[None, Depends(require_internal_token)]
 
 
 def _filters(

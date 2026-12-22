@@ -39,6 +39,16 @@ from sluice_router.metrics import (
     RouterMetrics,
     RouterMetricsMiddleware,
 )
+from sluice_router.routing import (
+    RETRYABLE_STATUS,
+    HttpRoutingTable,
+    RouteEntry,
+    RouteLease,
+    RoutingError,
+    RoutingTable,
+    StaleRoutingError,
+    UnknownModelError,
+)
 from sluice_router.sse import SseUsageExtractor, StreamUsage, parse_usage
 
 AUTH_HEADERS = {"WWW-Authenticate": "Bearer"}
@@ -96,6 +106,20 @@ def build_accounting(settings, metrics: RouterMetrics) -> AccountingSink:
     )
 
 
+def build_routing(settings, metrics: RouterMetrics) -> RoutingTable:
+    if not settings.internal_token:
+        logger.warning("routing_disabled", reason="SLUICE_INTERNAL_TOKEN is not set")
+    return HttpRoutingTable(
+        base_url=settings.control_plane_url,
+        token=settings.internal_token,
+        refresh_interval=settings.routing_refresh_interval,
+        timeout=settings.routing_refresh_timeout,
+        max_age=settings.routing_max_age,
+        cooldown=settings.routing_cooldown,
+        metrics=metrics,
+    )
+
+
 def _usage_from_content(content: bytes) -> StreamUsage | None:
     try:
         payload = json.loads(content)
@@ -104,11 +128,35 @@ def _usage_from_content(content: bytes) -> StreamUsage | None:
     return parse_usage(payload)
 
 
+def _routing_error(exc: RoutingError, model: str) -> OpenAIError:
+    if isinstance(exc, UnknownModelError):
+        return OpenAIError(
+            404,
+            f"The model '{model}' does not exist",
+            param="model",
+            code="model_not_found",
+        )
+    if isinstance(exc, StaleRoutingError):
+        return OpenAIError(
+            503,
+            "Routing configuration is unavailable.",
+            type_="server_error",
+            code="routing_unavailable",
+        )
+    return OpenAIError(
+        503,
+        f"No worker is available for model '{model}'.",
+        type_="server_error",
+        code="model_unavailable",
+    )
+
+
 def create_app(
     upstream_transport: httpx.AsyncBaseTransport | None = None,
     verifier: KeyVerifier | None = None,
     accounting: AccountingSink | None = None,
     metrics: RouterMetrics | None = None,
+    routing: RoutingTable | None = None,
 ) -> FastAPI:
     settings = get_settings()
     router_metrics = metrics or RouterMetrics()
@@ -116,8 +164,8 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.http = httpx.AsyncClient(
-            base_url=settings.worker_url.rstrip("/"),
             timeout=httpx.Timeout(settings.upstream_timeout, connect=10.0),
+            limits=httpx.Limits(max_connections=100, max_keepalive_connections=20),
             transport=upstream_transport,
         )
         app.state.verifier = verifier or ControlPlaneVerifier(
@@ -127,10 +175,14 @@ def create_app(
         )
         app.state.metrics = router_metrics
         app.state.accounting = accounting or build_accounting(settings, router_metrics)
+        app.state.routing = routing or build_routing(settings, router_metrics)
         router_metrics.bind_accounting_queue(app.state.accounting)
+        router_metrics.bind_routing(app.state.routing)
         await app.state.accounting.start()
+        await app.state.routing.start()
         app.state.model_created = int(time.time())
         yield
+        await app.state.routing.aclose()
         await app.state.accounting.aclose()
         await app.state.http.aclose()
         await app.state.verifier.aclose()
@@ -153,15 +205,24 @@ def create_app(
 
     @app.get("/v1/models")
     async def list_models(info: Annotated[KeyInfo, Depends(require_key)]):
+        try:
+            ids = app.state.routing.route_ids()
+        except StaleRoutingError:
+            raise _routing_error(StaleRoutingError(), "")
+        snapshot = app.state.routing.snapshot
+        created = (
+            int(snapshot.generated_at.timestamp()) if snapshot else int(time.time())
+        )
         return {
             "object": "list",
             "data": [
                 {
-                    "id": settings.model_id,
+                    "id": model_id,
                     "object": "model",
-                    "created": app.state.model_created,
+                    "created": created,
                     "owned_by": "sluice",
                 }
+                for model_id in ids
             ],
         }
 
@@ -170,6 +231,7 @@ def create_app(
         request: Request, info: Annotated[KeyInfo, Depends(require_key)]
     ):
         tracker: InferenceTracker | None = None
+        attribution: RouteEntry | None = None
         try:
             try:
                 body = await request.json()
@@ -181,10 +243,11 @@ def create_app(
                 raise OpenAIError(
                     400, "Request body must be a JSON object", code="invalid_body"
                 )
-            if body.get("model") != settings.model_id:
+            requested_model = body.get("model")
+            if not isinstance(requested_model, str) or not requested_model:
                 raise OpenAIError(
                     404,
-                    f"The model '{body.get('model')}' does not exist",
+                    f"The model '{requested_model}' does not exist",
                     param="model",
                     code="model_not_found",
                 )
@@ -198,12 +261,38 @@ def create_app(
 
             client: httpx.AsyncClient = request.app.state.http
             accounting: AccountingSink = request.app.state.accounting
+            routing: RoutingTable = request.app.state.routing
             streaming = bool(body.get("stream"))
-            tracker = InferenceTracker(router_metrics, streaming)
             request_id = uuid4().hex
             started_at = datetime.now(UTC)
             started_monotonic = time.monotonic()
             emitted = False
+
+            client_requested_usage = bool(
+                isinstance(body.get("stream_options"), dict)
+                and body["stream_options"].get("include_usage")
+            )
+            base_body = body
+            if streaming and not client_requested_usage:
+                options = body.get("stream_options")
+                options = dict(options) if isinstance(options, dict) else {}
+                options["include_usage"] = True
+                base_body = {**body, "stream_options": options}
+
+            try:
+                lease: RouteLease = routing.acquire(requested_model)
+            except RoutingError as exc:
+                router_metrics.routing_requests.labels(outcome=exc.reason).inc()
+                router_metrics.routing_selection_failures.labels(
+                    reason=exc.reason
+                ).inc()
+                raise _routing_error(exc, requested_model)
+
+            router_metrics.routing_requests.labels(outcome="selected").inc()
+            attribution = lease.entry
+            tracker = InferenceTracker(router_metrics, streaming)
+            attempted: set[int] = {lease.entry.deployment_id}
+            attempts = 1
 
             async def emit(
                 outcome: str,
@@ -220,7 +309,13 @@ def create_app(
                 event = UsageEvent(
                     request_id=request_id,
                     api_key_id=info.key_id,
-                    requested_model=body["model"],
+                    requested_model=requested_model,
+                    model_version_id=(
+                        attribution.version_id if attribution is not None else None
+                    ),
+                    deployment_id=(
+                        attribution.deployment_id if attribution is not None else None
+                    ),
                     streaming=streaming,
                     outcome=outcome,
                     status_code=status_code,
@@ -237,23 +332,153 @@ def create_app(
                 except Exception:
                     logger.exception("usage_accounting_failed", request_id=request_id)
 
-            def track_failure(outcome: str) -> None:
-                tracker.finish(outcome, usage_status="unavailable")
+            async def payload_for(entry: RouteEntry) -> dict:
+                if entry.upstream_name == requested_model:
+                    return base_body
+                return {**base_body, "model": entry.upstream_name}
+
+            def next_lease():
+                nonlocal lease, attempts
+                if attempts >= settings.routing_max_attempts:
+                    return None
+                try:
+                    candidate = routing.acquire(requested_model, frozenset(attempted))
+                except RoutingError:
+                    return None
+                router_metrics.routing_retries.inc()
+                attempted.add(candidate.entry.deployment_id)
+                lease = candidate
+                attempts += 1
+                return candidate
+
+            def retry_after(result: str) -> bool:
+                router_metrics.routing_upstream_attempts.labels(result=result).inc()
+                routing.mark_failure(lease.entry.deployment_id)
+                lease.release()
+                return next_lease() is not None
 
             if not streaming:
+                while True:
+                    upstream_body = await payload_for(lease.entry)
+                    try:
+                        with router_metrics.upstream():
+                            upstream = await client.post(
+                                f"{lease.entry.worker_endpoint}/v1/chat/completions",
+                                json=upstream_body,
+                            )
+                    except asyncio.CancelledError:
+                        attribution = lease.entry
+                        tracker.finish("client_disconnect", usage_status="unavailable")
+                        await emit("client_disconnect", None, None)
+                        lease.release()
+                        raise
+                    except httpx.TimeoutException as exc:
+                        router_metrics.upstream_timeouts.labels(
+                            endpoint=UPSTREAM_ENDPOINT
+                        ).inc()
+                        if retry_after("timeout"):
+                            continue
+                        attribution = lease.entry
+                        tracker.finish("timeout", usage_status="unavailable")
+                        await emit("timeout", None, None)
+                        raise OpenAIError(
+                            502,
+                            f"Upstream model server unavailable: {exc}",
+                            type_="server_error",
+                            code="upstream_unavailable",
+                        )
+                    except httpx.HTTPError as exc:
+                        router_metrics.upstream_errors.labels(
+                            endpoint=UPSTREAM_ENDPOINT, reason="transport"
+                        ).inc()
+                        if retry_after("transport"):
+                            continue
+                        attribution = lease.entry
+                        tracker.finish("upstream_error", usage_status="unavailable")
+                        await emit("upstream_error", None, None)
+                        raise OpenAIError(
+                            502,
+                            f"Upstream model server unavailable: {exc}",
+                            type_="server_error",
+                            code="upstream_unavailable",
+                        )
+                    except Exception:
+                        router_metrics.upstream_errors.labels(
+                            endpoint=UPSTREAM_ENDPOINT, reason="internal"
+                        ).inc()
+                        router_metrics.routing_upstream_attempts.labels(
+                            result="internal"
+                        ).inc()
+                        attribution = lease.entry
+                        tracker.finish("internal_error", usage_status="unavailable")
+                        await emit("internal_error", None, None)
+                        lease.release()
+                        raise
+
+                    if upstream.status_code == 200:
+                        router_metrics.routing_upstream_attempts.labels(
+                            result="success"
+                        ).inc()
+                        routing.mark_success(lease.entry.deployment_id)
+                        usage = _usage_from_content(upstream.content)
+                        attribution = lease.entry
+                        await emit("success", 200, usage)
+                        tracker.finish("success", usage=usage)
+                        lease.release()
+                        content = upstream.content
+                        if lease.entry.upstream_name != requested_model:
+                            try:
+                                payload = json.loads(content)
+                                payload["model"] = requested_model
+                                content = json.dumps(payload).encode()
+                            except (ValueError, TypeError):
+                                pass
+                        return upstream_response(200, content)
+
+                    router_metrics.routing_upstream_attempts.labels(
+                        result="http_error"
+                    ).inc()
+                    if upstream.status_code in RETRYABLE_STATUS and retry_after(
+                        "retryable_status"
+                    ):
+                        continue
+                    if upstream.status_code >= 500:
+                        routing.mark_failure(lease.entry.deployment_id)
+                    router_metrics.upstream_errors.labels(
+                        endpoint=UPSTREAM_ENDPOINT, reason="http_status"
+                    ).inc()
+                    attribution = lease.entry
+                    await emit("upstream_error", upstream.status_code, None)
+                    tracker.finish("upstream_error", usage_status="unavailable")
+                    lease.release()
+                    return upstream_response(upstream.status_code, upstream.content)
+
+            while True:
+                upstream_body = await payload_for(lease.entry)
+                req = client.build_request(
+                    "POST",
+                    f"{lease.entry.worker_endpoint}/v1/chat/completions",
+                    json=upstream_body,
+                    headers={"accept": "text/event-stream"},
+                )
                 try:
                     with router_metrics.upstream():
-                        upstream = await client.post("/v1/chat/completions", json=body)
+                        upstream = await client.send(req, stream=True)
                 except asyncio.CancelledError:
+                    attribution = lease.entry
+                    tracker.finish("client_disconnect", usage_status="unavailable")
                     await emit("client_disconnect", None, None)
-                    track_failure("client_disconnect")
+                    lease.release()
                     raise
                 except httpx.TimeoutException as exc:
                     router_metrics.upstream_timeouts.labels(
                         endpoint=UPSTREAM_ENDPOINT
                     ).inc()
+                    if retry_after("timeout"):
+                        continue
+                    attribution = lease.entry
+                    tracker.finish("timeout", usage_status="unavailable")
                     await emit("timeout", None, None)
-                    track_failure("timeout")
                     raise OpenAIError(
                         502,
                         f"Upstream model server unavailable: {exc}",
@@ -264,8 +489,11 @@ def create_app(
                     router_metrics.upstream_errors.labels(
                         endpoint=UPSTREAM_ENDPOINT, reason="transport"
                     ).inc()
+                    if retry_after("transport"):
+                        continue
+                    attribution = lease.entry
+                    tracker.finish("upstream_error", usage_status="unavailable")
                     await emit("upstream_error", None, None)
-                    track_failure("upstream_error")
                     raise OpenAIError(
                         502,
                         f"Upstream model server unavailable: {exc}",
@@ -276,94 +504,53 @@ def create_app(
                     router_metrics.upstream_errors.labels(
                         endpoint=UPSTREAM_ENDPOINT, reason="internal"
                     ).inc()
+                    router_metrics.routing_upstream_attempts.labels(
+                        result="internal"
+                    ).inc()
+                    attribution = lease.entry
+                    tracker.finish("internal_error", usage_status="unavailable")
                     await emit("internal_error", None, None)
-                    track_failure("internal_error")
+                    lease.release()
                     raise
 
-                usage = (
-                    _usage_from_content(upstream.content)
-                    if upstream.status_code == 200
-                    else None
-                )
-                outcome = "success" if upstream.status_code == 200 else "upstream_error"
-                if upstream.status_code != 200:
-                    router_metrics.upstream_errors.labels(
-                        endpoint=UPSTREAM_ENDPOINT, reason="http_status"
+                if upstream.status_code == 200:
+                    router_metrics.routing_upstream_attempts.labels(
+                        result="success"
                     ).inc()
-                await emit(outcome, upstream.status_code, usage)
-                tracker.finish(outcome, usage=usage)
-                return upstream_response(upstream.status_code, upstream.content)
+                    routing.mark_success(lease.entry.deployment_id)
+                    break
 
-            client_requested_usage = bool(
-                isinstance(body.get("stream_options"), dict)
-                and body["stream_options"].get("include_usage")
-            )
-            upstream_body = body
-            if not client_requested_usage:
-                options = body.get("stream_options")
-                options = dict(options) if isinstance(options, dict) else {}
-                options["include_usage"] = True
-                upstream_body = {**body, "stream_options": options}
-
-            req = client.build_request(
-                "POST",
-                "/v1/chat/completions",
-                json=upstream_body,
-                headers={"accept": "text/event-stream"},
-            )
-            try:
-                with router_metrics.upstream():
-                    upstream = await client.send(req, stream=True)
-            except asyncio.CancelledError:
-                await emit("client_disconnect", None, None)
-                track_failure("client_disconnect")
-                raise
-            except httpx.TimeoutException as exc:
-                router_metrics.upstream_timeouts.labels(
-                    endpoint=UPSTREAM_ENDPOINT
+                router_metrics.routing_upstream_attempts.labels(
+                    result="http_error"
                 ).inc()
-                await emit("timeout", None, None)
-                track_failure("timeout")
-                raise OpenAIError(
-                    502,
-                    f"Upstream model server unavailable: {exc}",
-                    type_="server_error",
-                    code="upstream_unavailable",
-                )
-            except httpx.HTTPError as exc:
-                router_metrics.upstream_errors.labels(
-                    endpoint=UPSTREAM_ENDPOINT, reason="transport"
-                ).inc()
-                await emit("upstream_error", None, None)
-                track_failure("upstream_error")
-                raise OpenAIError(
-                    502,
-                    f"Upstream model server unavailable: {exc}",
-                    type_="server_error",
-                    code="upstream_unavailable",
-                )
-            except Exception:
-                router_metrics.upstream_errors.labels(
-                    endpoint=UPSTREAM_ENDPOINT, reason="internal"
-                ).inc()
-                await emit("internal_error", None, None)
-                track_failure("internal_error")
-                raise
-
-            if upstream.status_code != 200:
+                if upstream.status_code in RETRYABLE_STATUS and retry_after(
+                    "retryable_status"
+                ):
+                    continue
                 try:
                     raw = await upstream.aread()
                 finally:
                     await upstream.aclose()
+                if upstream.status_code >= 500:
+                    routing.mark_failure(lease.entry.deployment_id)
                 router_metrics.upstream_errors.labels(
                     endpoint=UPSTREAM_ENDPOINT, reason="http_status"
                 ).inc()
+                attribution = lease.entry
                 await emit("upstream_error", upstream.status_code, None)
                 tracker.finish("upstream_error", usage_status="unavailable")
+                lease.release()
                 return upstream_response(upstream.status_code, raw)
 
+            pinned = lease
+            attribution = pinned.entry
             extractor = SseUsageExtractor(
-                drop_internal_usage=not client_requested_usage
+                drop_internal_usage=not client_requested_usage,
+                public_model=(
+                    requested_model
+                    if pinned.entry.upstream_name != requested_model
+                    else None
+                ),
             )
             ttft: float | None = None
 
@@ -388,11 +575,13 @@ def create_app(
                     router_metrics.upstream_errors.labels(
                         endpoint=UPSTREAM_ENDPOINT, reason="stream"
                     ).inc()
+                    routing.mark_failure(pinned.entry.deployment_id)
                     outcome = "upstream_error"
                 except Exception:
                     router_metrics.upstream_errors.labels(
                         endpoint=UPSTREAM_ENDPOINT, reason="internal"
                     ).inc()
+                    routing.mark_failure(pinned.entry.deployment_id)
                     outcome = "internal_error"
                     raise
                 finally:
@@ -413,6 +602,7 @@ def create_app(
                         usage_status=usage_status,
                         ttft=ttft,
                     )
+                    pinned.release()
 
             return StreamingResponse(
                 relay(),

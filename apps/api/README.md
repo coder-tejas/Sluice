@@ -4,8 +4,8 @@ Control-plane REST API. Owns PostgreSQL, the model registry, and API keys. The
 router is a separate process; it only calls this service for key verification.
 
 Status: implemented for the P0 slices shipped so far — health, metadata, API
-keys, model registry, deployment lifecycle, and the usage ledger. Metrics are
-not built yet.
+keys, model registry, deployment lifecycle, usage ledger, metrics, and the
+internal routing snapshot.
 
 ## Endpoints
 
@@ -30,6 +30,7 @@ not built yet.
 | POST | `/v1/usage/events` | Internal, token-protected usage ingestion |
 | GET | `/v1/usage/records` | Paginated usage ledger |
 | GET | `/v1/usage/summary` | Aggregated counts and token totals |
+| GET | `/v1/routing/snapshot` | Internal routing snapshot for the data plane |
 | GET | `/metrics` | Prometheus exposition (internal) |
 
 Registry rules: `model_type` is `traditional_ml` or `llm`; version `runtime` is
@@ -44,6 +45,11 @@ managed outside Sluice (D104–D113 in `decisions.md`).
 `GET /metrics` exposes control-plane, ingestion, and deployment metrics
 (see `docs/operations/metrics.md`). It is an internal endpoint and should not
 be publicly exposed.
+
+Routing snapshot: `GET /v1/routing/snapshot` requires `X-Internal-Token` and
+returns every registered model/version plus only READY, supported deployments
+with validated worker endpoints. It is the router's only routing authority
+(M10, ADR-0005); the router never queries PostgreSQL.
 
 Usage accounting: the router posts one event per inference request to
 `POST /v1/usage/events` with `X-Internal-Token` matching

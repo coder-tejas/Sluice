@@ -77,9 +77,10 @@ def _data_payload(event: bytes) -> str | None:
 
 
 class SseUsageExtractor:
-    def __init__(self, drop_internal_usage: bool):
+    def __init__(self, drop_internal_usage: bool, public_model: str | None = None):
         self.buffer = b""
         self.drop_internal_usage = drop_internal_usage
+        self.public_model = public_model
         self.usage: StreamUsage | None = None
         self.saw_done = False
         self.first_content_seen = False
@@ -95,7 +96,8 @@ class SseUsageExtractor:
             index, length = found
             event = self.buffer[: index + length]
             self.buffer = self.buffer[index + length :]
-            if not self._inspect(event):
+            drop, event = self._inspect(event)
+            if not drop:
                 forwarded.append(event)
         return forwarded
 
@@ -104,27 +106,34 @@ class SseUsageExtractor:
         trailing, self.buffer = self.buffer, b""
         return trailing
 
-    def _inspect(self, event: bytes) -> bool:
-        """Record usage; return True when the event must not reach the client."""
+    def _inspect(self, event: bytes) -> tuple[bool, bytes]:
+        """Record usage; return (drop, event), rewriting the public model name."""
         data = _data_payload(event)
         if data is None:
-            return False
+            return False, event
         if data == DONE:
             self.saw_done = True
-            return False
+            return False, event
         try:
             payload = json.loads(data)
         except ValueError:
-            return False
+            return False, event
         if not isinstance(payload, dict):
-            return False
+            return False, event
+        if self.public_model and payload.get("model") != self.public_model:
+            payload["model"] = self.public_model
+            event = (
+                b"data: "
+                + json.dumps(payload, separators=(",", ":")).encode()
+                + b"\n\n"
+            )
         if not self.first_content_seen and _has_content(payload):
             self.first_content_seen = True
         if "usage" not in payload:
-            return False
+            return False, event
 
         parsed = parse_usage(payload)
         if parsed is not None:
             self.usage = parsed
         usage_only = not payload.get("choices")
-        return usage_only and self.drop_internal_usage
+        return (usage_only and self.drop_internal_usage), event

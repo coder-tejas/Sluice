@@ -51,6 +51,25 @@ Delivery is best-effort with bounded retries and idempotent persistence; a
 router crash can lose queued events (ADR-0003). `delivery_attempts` counts
 attempts, not unique events.
 
+## Routing — `sluice_routing.*` (producer: router)
+
+| Metric | Type | Unit | Labels | Meaning |
+|---|---|---|---|---|
+| `sluice_routing_requests_total` | counter | requests | `outcome` | Logical inference requests by initial routing result (`selected`, `unknown_model`, `model_unavailable`, `no_worker`, `stale_snapshot`). |
+| `sluice_routing_selection_failures_total` | counter | requests | `reason` | Requests that could not get a worker lease. |
+| `sluice_routing_upstream_attempts_total` | counter | attempts | `result` | Every upstream attempt (`success`, `http_error`, `timeout`, `transport`, `retryable_status`, `internal`). |
+| `sluice_routing_retries_total` | counter | retries | — | Additional upstream attempts after a retryable failure. |
+| `sluice_routing_snapshot_refresh_total` | counter | refreshes | `outcome` | Snapshot refresh attempts (`success`, `fetch_error`, `auth_error`, `malformed`, `error`). |
+| `sluice_routing_snapshot_refresh_duration_seconds` | histogram | s | — | Snapshot fetch and parse duration. |
+| `sluice_routing_snapshot_age_seconds` | gauge | s | — | Age of the current snapshot. |
+| `sluice_routing_snapshot_generated_timestamp_seconds` | gauge | unix s | — | Control-plane generation time of the current snapshot. |
+| `sluice_routing_eligible_deployments` | gauge | deployments | — | Deployments eligible for routing in the current snapshot. |
+| `sluice_routing_cooldown_workers` | gauge | workers | — | Workers currently in routing cooldown. |
+
+Deployment ids and model names are never labels. `routing_requests_total`
+counts logical requests once; `upstream_attempts_total` counts network
+attempts and can exceed it after failover.
+
 ## Control plane HTTP — `sluice_api.*` (producer: `apps/api`)
 
 | Metric | Type | Unit | Labels | Meaning |
@@ -98,4 +117,5 @@ accounting, and are scraped as the `llama-server` job.
 
 Labels are closed sets: HTTP methods, route templates, status codes, streaming
 flags, outcomes, reasons, runtimes, and state names. Series counts observed in
-the local stack are roughly 160 (router) and 90 (API).
+the local stack are roughly 190 (router) and 90 (API); routing adds a fixed
+set of outcome/result labels, not per-deployment series.

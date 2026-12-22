@@ -9,6 +9,7 @@ from sluice_router.auth import (
     StaticVerifier,
 )
 from sluice_router.main import create_app
+from tests.routing_helpers import static_routing
 
 VALID_KEY = "sk-sluice-right"
 VALID_INFO = KeyInfo(key_id=1, key_prefix="sk-sluice-r")
@@ -24,7 +25,7 @@ def run(coro):
 
 
 async def _get(verifier, headers=None):
-    router = create_app(verifier=verifier)
+    router = create_app(verifier=verifier, routing=static_routing())
     async with (
         router.router.lifespan_context(router),
         httpx.AsyncClient(

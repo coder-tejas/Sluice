@@ -7,6 +7,96 @@ Last updated: 2026-12-22
 
 ---
 
+## Checkpoint: M10 complete (2026-12-22)
+
+### Verified
+
+| Suite | Command | Result |
+|---|---|---|
+| API | `apps/api` → `../../.venv/bin/python -m pytest tests -q` | 143 passed |
+| Router | repo root → `.venv/bin/python -m pytest apps/router/tests -q` | 76 passed |
+| Schema drift | `alembic check` | no new operations (M10 adds no migration) |
+| Compose | `docker compose config -q` | valid |
+| Prometheus config | `promtool check config` (container) | valid |
+| Alert rules | `promtool check rules` | 10 rules valid |
+| Dashboard | all 51 panel PromQL queries against live Prometheus | 51 valid |
+| Grafana | dashboard reloaded via provisioning | 39 panels, Routing row present |
+
+Real stack (postgres, api, router, two llama.cpp workers, prometheus,
+grafana):
+
+- `bootstrap_demo.py` registered model `qwen2-5-0-5b-instruct`, version
+  `1.0.0`, and two READY deployments, then minted keys.
+- `/v1/models` advertised the bare id and `@1.0.0` alias from the snapshot.
+- Two workers served alternating requests (round-robin) and per-request usage
+  rows carried the correct `deployment_id`/`model_version_id` (84/142, 85/142).
+- Stopping worker 2: six follow-up requests all returned 200; metrics recorded
+  one `transport` attempt and one retry, then cooldown sent traffic to the
+  surviving worker. Restarting worker 2 restored round-robin.
+- Stopping deployment 85 through the API removed it from the next snapshot
+  (`[84]`) and all subsequent usage attributed to deployment 84. Re-running the
+  bootstrap restored it.
+- Control-plane outage: a warm key kept serving from the last-known-good
+  snapshot (200), then recovered after the API restarted. Fail-closed staleness
+  is covered by unit tests.
+- Streaming through the router returned SSE with the public model id and no
+  leaked internal usage event.
+- Router series: 188; API series: 129. Routing labels are bounded
+  outcome/result vocabularies.
+
+### Completed this session
+
+- **M10 — registry/deployment-driven routing.**
+  - API: `RoutingSnapshotService` builds one query over models, versions, and
+    READY deployments; validates endpoints; resolves `upstream_model` from
+    deployment then version config; emits a stable 16-hex revision. Internal
+    `GET /v1/routing/snapshot` with shared internal-token auth; refactored auth
+    into `app.core.internal_auth` and endpoint validation into
+    `app.services.endpoint`.
+  - Router: snapshot models with strict validation, background refresh,
+    last-known-good + max-age fail-closed, authoritative empty snapshots,
+    atomic replacement, round-robin selection per version, `model@version`
+    pinning, in-flight leases, worker cooldown, exclusion on retry, and bounded
+    failover before response commitment.
+  - Attribution now records the final deployment/version; responses rewrite
+    upstream aliases to the requested public model id (JSON and SSE).
+  - Removed static `SLUICE_WORKER_URL`/`SLUICE_MODEL_ID`; compose starts the
+    router independently of workers and depends on the API; bootstrap script
+    and docs cover fresh installs and multi-worker registration.
+  - Decisions D142–D151 (O5 resolved), ADR-0005, data-plane/control-plane/
+    inference-flow docs, router/API READMEs, routing metrics reference,
+    dashboard Routing row, and three routing alerts.
+- Tests added: 18 router routing/failover/streaming tests and 5 API snapshot
+  tests; existing suites updated to inject routing fixtures.
+
+### Performance and cardinality
+
+- Instrumented non-streaming requests (`max_tokens=8`, real llama.cpp, 12
+  samples): 185–369 ms, median 254 ms. Comparable to the M9 median of 261 ms;
+  selection and lease bookkeeping are in-memory.
+- Snapshot refresh: 10 s interval, observed fetch/parse durations under 10 ms
+  for the demo registry. No per-request control-plane call.
+- Series counts in the live stack: router 188, API 129. No deployment ids or
+  model names become labels.
+
+### Remaining limitations
+
+- Router health is deployment state plus endpoint validation, not continuous
+  active probing; a worker that dies between refreshes is bypassed after the
+  first failed attempt and cooldown.
+- New or removed deployments become visible after one refresh interval (10 s
+  default).
+- Staleness fail-closed was unit-tested; during the live outage test auth
+  expiry also returned 503 before the snapshot max age was reached.
+- Several routers poll independently; there is no shared routing cache in P0.
+- No routing-affinity or per-version rate limiting.
+
+### Next step
+
+M11 — CI enforcement: lint + pytest with Testcontainers in GitHub Actions.
+
+---
+
 ## Checkpoint: M9 complete (2026-12-22)
 
 ### Verified

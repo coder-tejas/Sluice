@@ -294,6 +294,61 @@ class RouterMetrics:
             "Configured usage event queue capacity.",
             registry=self.registry,
         )
+        self.routing_requests = Counter(
+            "sluice_routing_requests_total",
+            "Logical inference requests by routing outcome.",
+            ["outcome"],
+            registry=self.registry,
+        )
+        self.routing_selection_failures = Counter(
+            "sluice_routing_selection_failures_total",
+            "Requests that could not be assigned a worker.",
+            ["reason"],
+            registry=self.registry,
+        )
+        self.routing_snapshot_refresh = Counter(
+            "sluice_routing_snapshot_refresh_total",
+            "Routing snapshot refresh attempts by outcome.",
+            ["outcome"],
+            registry=self.registry,
+        )
+        self.routing_snapshot_refresh_duration = Histogram(
+            "sluice_routing_snapshot_refresh_duration_seconds",
+            "Routing snapshot refresh duration (seconds).",
+            buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0),
+            registry=self.registry,
+        )
+        self.routing_snapshot_age = Gauge(
+            "sluice_routing_snapshot_age_seconds",
+            "Age of the current routing snapshot.",
+            registry=self.registry,
+        )
+        self.routing_snapshot_generated = Gauge(
+            "sluice_routing_snapshot_generated_timestamp_seconds",
+            "Generation timestamp of the current routing snapshot.",
+            registry=self.registry,
+        )
+        self.routing_eligible_deployments = Gauge(
+            "sluice_routing_eligible_deployments",
+            "Deployments eligible for routing in the current snapshot.",
+            registry=self.registry,
+        )
+        self.routing_upstream_attempts = Counter(
+            "sluice_routing_upstream_attempts_total",
+            "Upstream inference attempts by result.",
+            ["result"],
+            registry=self.registry,
+        )
+        self.routing_retries = Counter(
+            "sluice_routing_retries_total",
+            "Additional upstream attempts after a retryable failure.",
+            registry=self.registry,
+        )
+        self.routing_cooldown_workers = Gauge(
+            "sluice_routing_cooldown_workers",
+            "Deployments temporarily avoided after a failure.",
+            registry=self.registry,
+        )
         self.accounting_delivery_duration = Histogram(
             "sluice_accounting_delivery_duration_seconds",
             "Duration of one accounting delivery attempt.",
@@ -320,6 +375,22 @@ class RouterMetrics:
             return
         self.accounting_queue_depth.set_function(queue.qsize)
         self.accounting_queue_capacity.set_function(lambda: queue.maxsize)
+
+    def bind_routing(self, table) -> None:
+        self.routing_snapshot_age.set_function(lambda: table.age() or 0)
+        self.routing_snapshot_generated.set_function(
+            lambda: (
+                table.snapshot.generated_at.timestamp()
+                if table.snapshot is not None
+                else 0
+            )
+        )
+        self.routing_eligible_deployments.set_function(
+            lambda: (
+                table.snapshot.eligible_deployments if table.snapshot is not None else 0
+            )
+        )
+        self.routing_cooldown_workers.set_function(table.cooling_workers)
 
     def render(self) -> bytes:
         return generate_latest(self.registry)

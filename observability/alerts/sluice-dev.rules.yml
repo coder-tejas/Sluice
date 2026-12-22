@@ -65,6 +65,34 @@ groups:
           summary: Sustained upstream timeouts to the inference worker
           description: More than one timeout every 20 seconds over five minutes.
 
+      - alert: SluiceRoutingSnapshotStale
+        expr: sluice_routing_snapshot_age_seconds > 60
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Router routing snapshot is stale
+          description: The router has not loaded a routing snapshot for over a minute and will fail closed once the max age is exceeded.
+
+      - alert: SluiceRoutingRefreshFailing
+        expr: |
+          increase(sluice_routing_snapshot_refresh_total{outcome=~"fetch_error|auth_error|malformed|error"}[10m]) > 2
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Router cannot refresh its routing snapshot
+          description: More than two snapshot refreshes failed in the last 10 minutes; check the control plane and the internal token.
+
+      - alert: SluiceRoutingNoEligibleDeployments
+        expr: sluice_routing_eligible_deployments == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Router has no eligible deployments
+          description: The routing snapshot contains no ready deployment for any model.
+
       - alert: SluiceWorkerHealthCheckFailures
         expr: sum(increase(sluice_deployment_health_check_failures_total[10m])) > 2
         for: 5m

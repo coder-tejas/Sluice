@@ -506,6 +506,56 @@ Last updated: 2026-12-22.
 - **D141. Metrics are additive and require no schema migration.** Status:
   Implemented.
 
+- **D142. The control-plane routing snapshot is the router's only routing
+  authority.** `GET /v1/routing/snapshot` returns registered models, their
+  versions (with a ready flag), and only READY deployments. The router never
+  opens a database connection and never performs a synchronous control-plane
+  lookup per inference request. Status: Implemented.
+- **D143. The snapshot is internal-token protected and contains no secrets.**
+  It carries public slugs, numeric ids, runtime names, validated worker
+  endpoints, and an optional upstream alias. It never carries API keys,
+  prompts, artifact URIs, descriptions, or deployment failure text. Status:
+  Implemented.
+- **D144. A version is ready only when at least one usable deployment exists.**
+  The control plane marks a version ready when a deployment is both
+  `observed_state=ready` and `desired_state=ready`, uses the supported
+  `llama_cpp_external` runtime, and has a valid absolute http(s) endpoint with
+  no credentials, query, or fragment. A ready deployment with an unsupported
+  runtime, malformed endpoint, or mismatched model/version is omitted. Status:
+  Implemented.
+- **D145. Upstream model aliasing is explicit and optional.** The router sends
+  `upstream_model` from deployment `runtime_config`, falling back to version
+  `runtime_config`, then the public slug. This lets a public slug avoid dots
+  while llama.cpp keeps its dotted `--alias`. Responses are rewritten to the
+  requested public model id. Status: Implemented.
+- **D146. The router refreshes the snapshot in the background and fails
+  closed on staleness.** Defaults: 10 s refresh, 3 s fetch timeout, 60 s max
+  age, 5 s worker cooldown, 2 attempts. A failed refresh keeps the
+  last-known-good snapshot until max age; after that, selection fails with 503.
+  An authoritative empty snapshot removes routes immediately. Status:
+  Implemented.
+- **D147. Selection is version-aware and load-balances per version.** A bare
+  model id selects the highest ready version; `model@version` pins a version.
+  Workers for the selected version are tried round-robin with in-flight lease
+  accounting. Failed workers cool down, and retries exclude workers already
+  attempted in this request. Status: Implemented.
+- **D148. Retries happen only before response commitment.** Timeout, transport
+  failure, and upstream 502/503/504 may fail over to another worker up to the
+  attempt limit. A 4xx is returned without retry, and no retry occurs once a
+  streaming response has started. Status: Implemented.
+- **D149. Usage attribution uses the lease that produced the final response.**
+  A successful or terminal upstream error records that deployment's
+  `deployment_id` and `model_version_id`; a routing failure leaves both NULL
+  rather than inventing attribution. Status: Implemented.
+- **D150. `/v1/models` advertises both the bare model id and ready versioned
+  aliases** (`model@1.0.0`), and the router accepts either. Status:
+  Implemented.
+- **D151. Routing metrics use bounded vocabularies, never deployment ids.**
+  Labels are selection outcome, upstream attempt result, and snapshot refresh
+  outcome. Eligibility, snapshot age/generation time, cooldown count, and
+  retries are gauges/counters without high-cardinality labels. Status:
+  Implemented.
+
 ## 18. Deferred and open decisions
 
 | # | Question | Current stance | Needed before |
@@ -514,7 +564,7 @@ Last updated: 2026-12-22.
 | O2 | DB CHECK constraints vs service validation for `model_type` / `runtime` | Service validation implemented; DB stays plain strings | Adding a DB-level guard if drift appears |
 | O3 | Can a version be registered before its artifact exists? | Resolved: `artifact_uri` required and non-blank | Upload workflows may revisit |
 | O4 | Does deleting a model with deployments cascade or get blocked? | Resolved: deletion is blocked by service check and FK RESTRICT (409) | — |
-| O5 | One model per router vs registry-driven routing | Static env config; deployments now record ready workers | M10 router integration |
+| O5 | One model per router vs registry-driven routing | Resolved: registry/deployment snapshot drives routing (D142–D151) | — |
 | O6 | `llama.cpp` image tag pinning | `:server` moves; pin during spike | Committing the llama image |
 | O7 | CPU throughput / demo model final choice | Qwen2.5-0.5B Q4_K_M proposed | M4a spike |
 | O8 | Retry/backpressure policy | Not in M4a | P1 router work |
@@ -539,3 +589,6 @@ Last updated: 2026-12-22.
   incomplete.
 - M9 observability implemented; API suite 137 passing, router 58 passing,
   Prometheus scraping all targets, Grafana dashboard backed by live data.
+- M10 registry-driven routing implemented; API suite 143 passing, router 76
+  passing, two real llama.cpp workers round-robin and fail over, deployment
+  removal propagates through the snapshot.

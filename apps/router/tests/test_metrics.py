@@ -12,6 +12,7 @@ from sluice_router.auth import KeyInfo, StaticVerifier
 from sluice_router.main import create_app
 from sluice_router.metrics import InferenceTracker, RouterMetrics
 from tests.conftest import RecordingSink
+from tests.routing_helpers import static_routing
 
 TEST_KEY = "sk-sluice-testkey"
 TEST_INFO = KeyInfo(key_id=7, key_prefix="sk-sluice-test")
@@ -86,6 +87,7 @@ async def _app(stub, metrics=None, sink=None):
         verifier=StaticVerifier({TEST_KEY: TEST_INFO}),
         accounting=sink or RecordingSink(),
         metrics=metrics,
+        routing=static_routing(),
     )
     async with (
         app.router.lifespan_context(app),
@@ -119,11 +121,13 @@ def test_repeated_app_construction_does_not_duplicate_metrics():
             httpx.ASGITransport(app=make_stub()),
             verifier=StaticVerifier({TEST_KEY: TEST_INFO}),
             accounting=RecordingSink(),
+            routing=static_routing(),
         )
         second = create_app(
             httpx.ASGITransport(app=make_stub()),
             verifier=StaticVerifier({TEST_KEY: TEST_INFO}),
             accounting=RecordingSink(),
+            routing=static_routing(),
         )
         async with first.router.lifespan_context(first):
             pass
@@ -250,6 +254,7 @@ def test_upstream_timeout_is_counted():
             verifier=StaticVerifier({TEST_KEY: TEST_INFO}),
             accounting=RecordingSink(),
             metrics=metrics,
+            routing=static_routing(),
         )
         async with (
             app.router.lifespan_context(app),
@@ -389,6 +394,7 @@ def test_accounting_delivery_metrics_and_queue_gauges():
             verifier=StaticVerifier({TEST_KEY: TEST_INFO}),
             accounting=sink,
             metrics=metrics,
+            routing=static_routing(),
         )
         async with app.router.lifespan_context(app):
             async with httpx.AsyncClient(

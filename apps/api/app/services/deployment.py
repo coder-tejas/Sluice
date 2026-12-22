@@ -10,7 +10,6 @@ import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import wraps
-from urllib.parse import urlsplit
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -25,6 +24,7 @@ from app.schemas.deployment import (
     DeploymentRead,
     DeploymentStatus,
 )
+from app.services.endpoint import validate_worker_endpoint
 
 INTERRUPTED_REASON = "control plane restarted during a deployment transition"
 
@@ -109,20 +109,6 @@ class DeploymentService:
     def _read(entry: Deployment) -> DeploymentRead:
         return DeploymentRead.model_validate(entry)
 
-    @staticmethod
-    def _validate_endpoint(endpoint: str) -> str:
-        value = endpoint.strip()
-        if not value:
-            raise ValueError("worker_endpoint must not be blank")
-        parts = urlsplit(value)
-        if parts.scheme not in {"http", "https"} or not parts.netloc:
-            raise ValueError("worker_endpoint must be an absolute http(s) URL")
-        if parts.username or parts.password:
-            raise ValueError("worker_endpoint must not contain credentials")
-        if parts.query or parts.fragment:
-            raise ValueError("worker_endpoint must not contain a query or fragment")
-        return value.rstrip("/")
-
     def _adapter(self, runtime: str) -> RuntimeAdapter:
         try:
             return self.runtimes.get(runtime)
@@ -138,7 +124,7 @@ class DeploymentService:
         name = data.name.strip()
         if not name:
             raise ValueError("name must not be blank")
-        endpoint = self._validate_endpoint(data.worker_endpoint)
+        endpoint = validate_worker_endpoint(data.worker_endpoint)
         self._adapter(data.runtime)
 
         version = await self.versions.get_by_id(data.model_version_id)

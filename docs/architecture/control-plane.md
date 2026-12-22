@@ -21,8 +21,17 @@ Implemented in `apps/api` as schema → repository → service → route.
   exposes no Docker socket or command execution.
 - A model or version referenced by any deployment cannot be deleted: the
   service returns 409 and a `RESTRICT` foreign key backs it at the database.
-- The router still serves a static model (D51); registry/deployment-driven
-  routing is M10.
+- The router serves only registry/deployment-driven routes (M10); there is no
+  static model configuration.
+
+## Routing snapshot (M10)
+
+`GET /v1/routing/snapshot` is an internal-token protected view of the
+registry tuned for routing: every model and version with a ready flag, and only
+READY `llama_cpp_external` deployments with validated endpoints. The router
+polls it; the control plane never pushes to the router and the router never
+queries PostgreSQL. Eligibility, aliasing, and revision semantics are D142–D151
+and ADR-0005.
 
 ## Usage ledger (M8)
 

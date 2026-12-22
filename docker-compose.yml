@@ -40,17 +40,20 @@ services:
   router:
     build: ./apps/router
     environment:
-      SLUICE_WORKER_URL: http://llama-server:8080
-      SLUICE_MODEL_ID: qwen2.5-0.5b-instruct
       SLUICE_UPSTREAM_TIMEOUT: "300"
       SLUICE_CONTROL_PLANE_URL: http://api:8000
       SLUICE_AUTH_CACHE_TTL: "30"
       SLUICE_INTERNAL_TOKEN: local-dev-internal-token
+      SLUICE_ROUTING_REFRESH_INTERVAL: "10"
+      SLUICE_ROUTING_REFRESH_TIMEOUT: "3"
+      SLUICE_ROUTING_MAX_AGE: "60"
+      SLUICE_ROUTING_COOLDOWN: "5"
+      SLUICE_ROUTING_MAX_ATTEMPTS: "2"
     ports:
       - "8001:8001"
     depends_on:
-      llama-server:
-        condition: service_healthy
+      api:
+        condition: service_started
 
   # P0 inference worker: real llama.cpp, model baked into the image.
   llama-server:

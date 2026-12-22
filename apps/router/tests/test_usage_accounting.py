@@ -10,6 +10,7 @@ from sluice_router.accounting import AccountingSink
 from sluice_router.auth import KeyInfo, StaticVerifier
 from sluice_router.main import create_app
 from tests.conftest import RecordingSink
+from tests.routing_helpers import static_routing
 
 TEST_KEY = "sk-sluice-testkey"
 TEST_INFO = KeyInfo(key_id=7, key_prefix="sk-sluice-test")
@@ -115,6 +116,7 @@ async def _router(stub, sink=None):
         httpx.ASGITransport(app=stub),
         verifier=StaticVerifier({TEST_KEY: TEST_INFO}),
         accounting=sink,
+        routing=static_routing(),
     )
     async with (
         router.router.lifespan_context(router),
@@ -225,6 +227,7 @@ def test_upstream_timeout_is_recorded_as_timeout():
             httpx.MockTransport(handler),
             verifier=StaticVerifier({TEST_KEY: TEST_INFO}),
             accounting=sink,
+            routing=static_routing(),
         )
         async with (
             router.router.lifespan_context(router),

@@ -1,7 +1,7 @@
 # Sluice
 
-> **Early Development / Architecture Scaffold** — structure and templates only;
-> no services are implemented yet.
+> **Early Development** — the control plane, router, and P0 inference path are
+> implemented and verified locally; cloud infrastructure remains planned.
 
 Sluice is a production-oriented platform for registering, deploying,
 serving, monitoring, evaluating, and operating ML and LLM models at scale,
@@ -39,8 +39,11 @@ scripts/         # dev / deployment / testing helpers
 
 ## Current status
 
-Scaffolding only. Nothing is implemented: no APIs, no inference logic, no
-routing, no controllers, no infrastructure provisioning.
+Implemented and tested locally through M10: model registry, deployment
+lifecycle (external llama.cpp workers), API keys, the OpenAI-compatible
+streaming router, registry/deployment-driven routing with failover, token
+accounting, and Prometheus/Grafana observability. Infrastructure provisioning
+(Terraform/Helm) and CI enforcement (M11) are next.
 
 ## Development roadmap
 

@@ -8,3 +8,4 @@ Index:
 - [ADR-0002](ADR-0002-model-registry.md) — Generic model registry schema.
 - [ADR-0003](ADR-0003-usage-delivery.md) — Asynchronous usage delivery from router to control plane.
 - [ADR-0004](ADR-0004-metrics-ownership.md) — Prometheus metric ownership and label policy.
+- [ADR-0005](ADR-0005-routing-snapshot.md) — Registry/deployment-driven routing snapshot.

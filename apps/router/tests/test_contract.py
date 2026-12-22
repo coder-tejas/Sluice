@@ -7,6 +7,7 @@ from openai import AsyncOpenAI, NotFoundError
 
 from sluice_router.auth import KeyInfo, StaticVerifier
 from sluice_router.main import create_app
+from tests.routing_helpers import static_routing
 
 TEST_KEY = "sk-sluice-testkey"
 TEST_KEY_INFO = KeyInfo(key_id=1, key_prefix="sk-sluice-test")
@@ -17,6 +18,7 @@ async def _client(stub_app, verifier=None):
     router = create_app(
         httpx.ASGITransport(app=stub_app),
         verifier=verifier or StaticVerifier({TEST_KEY: TEST_KEY_INFO}),
+        routing=static_routing(),
     )
     async with router.router.lifespan_context(router):
         http = httpx.AsyncClient(
@@ -39,7 +41,10 @@ def test_models_list(stub_app):
     async def _test():
         async with _client(stub_app) as client:
             models = await client.models.list()
-            assert [m.id for m in models.data] == ["qwen2.5-0.5b-instruct"]
+            assert [m.id for m in models.data] == [
+                "qwen2.5-0.5b-instruct",
+                "qwen2.5-0.5b-instruct@1.0.0",
+            ]
 
     run(_test())
 
@@ -91,6 +96,7 @@ def test_malformed_body_is_openai_400(stub_app):
         router = create_app(
             httpx.ASGITransport(app=stub_app),
             verifier=StaticVerifier({TEST_KEY: TEST_KEY_INFO}),
+            routing=static_routing(),
         )
         async with (
             router.router.lifespan_context(router),
@@ -117,6 +123,7 @@ def test_unknown_route_uses_openai_envelope(stub_app):
         router = create_app(
             httpx.ASGITransport(app=stub_app),
             verifier=StaticVerifier({TEST_KEY: TEST_KEY_INFO}),
+            routing=static_routing(),
         )
         async with (
             router.router.lifespan_context(router),
