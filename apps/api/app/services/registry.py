@@ -1,0 +1,176 @@
+"""Application logic for the model registry.
+
+Owns slug derivation, validation and conflict mapping. The API layer deals in
+schemas and domain errors, never in SQLAlchemy objects.
+"""
+
+import re
+
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.model import Model
+from app.models.model_version import ModelVersion
+from app.repositories.model import ModelRepository, ModelVersionRepository
+from app.schemas.model import (
+    ModelCreate,
+    ModelRead,
+    ModelUpdate,
+    ModelVersionCreate,
+    ModelVersionRead,
+)
+
+MODEL_TYPES = frozenset({"traditional_ml", "llm"})
+RUNTIMES = frozenset({"sklearn", "vllm"})
+MAX_SLUG_LENGTH = 128
+_UNSAFE_SLUG = re.compile(r"[^a-z0-9]+")
+
+
+class ModelNotFoundError(Exception):
+    def __init__(self, slug: str):
+        super().__init__(f"model not found: {slug}")
+        self.slug = slug
+
+
+class VersionNotFoundError(Exception):
+    def __init__(self, slug: str, version: str):
+        super().__init__(f"model version not found: {slug}@{version}")
+        self.slug = slug
+        self.version = version
+
+
+class DuplicateModelError(Exception):
+    def __init__(self, slug: str):
+        super().__init__(f"model already exists: {slug}")
+        self.slug = slug
+
+
+class DuplicateVersionError(Exception):
+    def __init__(self, slug: str, version: str):
+        super().__init__(f"model version already exists: {slug}@{version}")
+        self.slug = slug
+        self.version = version
+
+
+def slugify(name: str) -> str:
+    slug = _UNSAFE_SLUG.sub("-", name.strip().lower()).strip("-")
+    return slug[:MAX_SLUG_LENGTH].strip("-")
+
+
+class RegistryService:
+    def __init__(self, session: AsyncSession):
+        self.session = session
+        self.models = ModelRepository(session)
+        self.versions = ModelVersionRepository(session)
+
+    @staticmethod
+    def _validate_model(name: str, model_type: str, slug: str | None = None) -> None:
+        if not name or not name.strip():
+            raise ValueError("name must not be blank")
+        if model_type not in MODEL_TYPES:
+            raise ValueError(
+                f"model_type must be one of: {', '.join(sorted(MODEL_TYPES))}"
+            )
+        if slug is not None and not slug:
+            raise ValueError("slug must not be blank")
+
+    @staticmethod
+    def _validate_version(
+        version: str, runtime: str, artifact_uri: str
+    ) -> None:
+        if not version or not version.strip():
+            raise ValueError("version must not be blank")
+        if runtime not in RUNTIMES:
+            raise ValueError(f"runtime must be one of: {', '.join(sorted(RUNTIMES))}")
+        if not artifact_uri or not artifact_uri.strip():
+            raise ValueError("artifact_uri must not be blank")
+
+    async def create_model(self, data: ModelCreate) -> ModelRead:
+        self._validate_model(data.name, data.model_type, data.slug)
+        slug = data.slug or slugify(data.name)
+        if not slug:
+            raise ValueError("name must contain at least one alphanumeric character")
+        try:
+            entry = await self.models.create(
+                name=data.name.strip(),
+                slug=slug,
+                description=data.description,
+                model_type=data.model_type,
+            )
+        except IntegrityError:
+            await self.session.rollback()
+            raise DuplicateModelError(slug)
+        return ModelRead.model_validate(entry)
+
+    async def list_models(
+        self, limit: int = 100, offset: int = 0
+    ) -> list[ModelRead]:
+        return [
+            ModelRead.model_validate(entry)
+            for entry in await self.models.list(limit, offset)
+        ]
+
+    async def _get_model(self, slug: str) -> Model:
+        entry = await self.models.get_by_slug(slug)
+        if entry is None:
+            raise ModelNotFoundError(slug)
+        return entry
+
+    async def get_model(self, slug: str) -> ModelRead:
+        return ModelRead.model_validate(await self._get_model(slug))
+
+    async def update_model(self, slug: str, data: ModelUpdate) -> ModelRead:
+        entry = await self._get_model(slug)
+        changes = data.model_dump(exclude_unset=True)
+        name = changes.get("name", entry.name)
+        description = changes.get("description", entry.description)
+        self._validate_model(name, entry.model_type)
+        entry = await self.models.update(entry, name.strip(), description)
+        return ModelRead.model_validate(entry)
+
+    async def delete_model(self, slug: str) -> None:
+        entry = await self._get_model(slug)
+        await self.models.delete(entry)
+
+    async def create_version(
+        self, slug: str, data: ModelVersionCreate
+    ) -> ModelVersionRead:
+        model = await self._get_model(slug)
+        self._validate_version(data.version, data.runtime, data.artifact_uri)
+        try:
+            entry = await self.versions.create(
+                model_id=model.id,
+                version=data.version,
+                runtime=data.runtime,
+                artifact_uri=data.artifact_uri.strip(),
+                runtime_config=data.runtime_config,
+            )
+        except IntegrityError:
+            await self.session.rollback()
+            raise DuplicateVersionError(slug, data.version)
+        return ModelVersionRead.model_validate(entry)
+
+    async def list_versions(
+        self, slug: str, limit: int = 100, offset: int = 0
+    ) -> list[ModelVersionRead]:
+        model = await self._get_model(slug)
+        return [
+            ModelVersionRead.model_validate(entry)
+            for entry in await self.versions.list_for_model(
+                model.id, limit, offset
+            )
+        ]
+
+    async def _get_version(self, slug: str, version: str) -> ModelVersion:
+        model = await self._get_model(slug)
+        entry = await self.versions.get(model.id, version)
+        if entry is None:
+            raise VersionNotFoundError(slug, version)
+        return entry
+
+    async def get_version(self, slug: str, version: str) -> ModelVersionRead:
+        return ModelVersionRead.model_validate(await self._get_version(slug, version))
+
+    async def delete_version(self, slug: str, version: str) -> None:
+        entry = await self._get_version(slug, version)
+        await self.versions.delete(entry)

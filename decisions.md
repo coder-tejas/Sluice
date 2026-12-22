@@ -5,7 +5,7 @@ ModelForge). Status values: **Implemented** (in the repo), **Accepted** (agreed,
 not built yet), **Deferred** (explicitly out of current scope), **Open**
 (unresolved, needs a call before dependent work).
 
-Last updated: 2026-11-09.
+Last updated: 2026-12-22.
 
 ---
 
@@ -36,7 +36,7 @@ Last updated: 2026-11-09.
 - **D5. Monorepo with independent services.** `apps/api` is the control plane;
   `apps/router` is a separate data-plane service; `apps/inference-worker` stays
   a scaffold for now; shared Python packages go in `packages/python/*`.
-  Status: `apps/api` implemented, `apps/router` accepted, worker scaffold-only.
+  Status: `apps/api` and `apps/router` implemented, worker scaffold-only.
 - **D6. Control plane and data plane are separate processes.** The API owns
   PostgreSQL and management operations; the router owns model traffic and has
   no database dependency. This keeps the hot path free of DB coupling and lets
@@ -116,7 +116,7 @@ Last updated: 2026-11-09.
 - **D31. `model_type` and `runtime` are plain strings, not DB enums or CHECK
   constraints.** ADR-0002 lists `traditional_ml`/`llm` and `sklearn`/`vllm`,
   but validation is deferred to the service/API layer to avoid a migration per
-  new runtime. Status: Implemented; validation still **Open**.
+  new runtime. Status: Implemented; service-layer validation added in M6 (D99).
 - **D32. `artifact_uri` is NOT NULL.** Registering a version requires a
   location. Consequence: upload-before-register is assumed. Status:
   Implemented; revisit if "registered but not uploaded" becomes a real state.
@@ -166,9 +166,9 @@ Last updated: 2026-11-09.
 - **D48. Metadata CRUD is a small real feature used to prove the
   schema/service/repository/API layers**, not a permanent product surface.
   Status: Implemented.
-- **D49. Layering is schema → repository → service → route.** Only
-  `system_metadata` has the full stack today. Status: Implemented for metadata;
-  registry stack not built.
+- **D49. Layering is schema → repository → service → route.**
+  `system_metadata` and the model registry both have the full stack. Status:
+  Implemented.
 
 ## 8. Data plane (M4a)
 
@@ -290,14 +290,59 @@ Last updated: 2026-11-09.
   nonexistent chart). Fixing them is a known cleanup item, not a design
   question. Status: Open.
 
-## 13. Deferred and open decisions
+## 13. API keys and router auth
+
+- **D91. API keys are 256-bit random and stored as SHA-256.** High-entropy
+  secrets do not need a slow KDF; Argon2 is for low-entropy user passwords.
+  The raw key is only returned once, at creation. Status: Implemented.
+- **D92. The router authorizes via the control plane**, `POST /v1/auth/verify`,
+  with a 30 s TTL cache. The data plane stays database-free. Status:
+  Implemented.
+- **D93. Control-plane unreachable on a cache miss is 503, not 401.** A 401
+  would blame the user's key for an infrastructure failure. Status: Implemented.
+- **D94. No "disable auth" flag.** A toggle is how a staging box ends up open.
+  Status: Implemented as policy.
+- **D95. `model_allowlist`, `last_used_at`, and `project_id` are deferred**
+  to the rate-limit/quotas slice. Status: Deferred.
+- **D96. Revocation is soft** (`revoked_at`), so history survives and the cache
+  TTL bounds how long a revoked key keeps working. Status: Implemented.
+
+## 14. Model registry CRUD (M6)
+
+- **D97. The registry slice is plain CRUD over `models` + `model_versions`.**
+  No deployment state, no artifact upload, no runtime probing. Those arrive in
+  M7 and the P1 upload flow. Status: Implemented.
+- **D98. `slug` is derived from `name` when the caller omits it**, by
+  lowercasing and collapsing every non-alphanumeric run to `-`. An explicit
+  slug is accepted if it matches `^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`; the slug
+  is immutable afterwards because it is the resource path. Status: Implemented.
+- **D99. `model_type` and `runtime` are validated in the service layer**
+  against closed sets (`traditional_ml|llm`, `sklearn|vllm`) and in request
+  schemas as `Literal`s. The database keeps plain strings (D31), so adding a
+  runtime is a code change, not a migration. Status: Implemented; O2 resolved.
+- **D100. `artifact_uri` is required, non-blank, and at most 2048 characters.**
+  It is stored as given; reachability is not checked at registration. This
+  keeps upload-before-register (D32) while leaving room for a future upload
+  flow. Status: Implemented; O3 resolved.
+- **D101. Versions are immutable.** `PATCH /v1/models/{slug}` changes only
+  `name` and `description`; changing an artifact means registering a new
+  version. Status: Implemented.
+- **D102. Deleting a model hard-deletes it and cascades its versions.**
+  Deployment-aware blocking is deferred until deployments exist (O4).
+  Status: Implemented for M6; revisit in M7.
+- **D103. Registry routes** live in the control plane under `/v1/models`:
+  model create/list/read/update/delete and version create/list/read/delete.
+  Missing resources are 404, duplicates 409, validation 422. Status:
+  Implemented.
+
+## 15. Deferred and open decisions
 
 | # | Question | Current stance | Needed before |
 |---|---|---|---|
 | O1 | UUID vs integer public IDs | Integer PKs; no public UUID | Any external API that exposes IDs |
-| O2 | DB CHECK constraints vs service validation for `model_type` / `runtime` | Service-level validation planned | Registry CRUD |
-| O3 | Can a version be registered before its artifact exists? | No — `artifact_uri` is required | Upload workflows |
-| O4 | Does deleting a model with deployments cascade or get blocked? | Blocked is the intent; no deployment table yet | Deployments |
+| O2 | DB CHECK constraints vs service validation for `model_type` / `runtime` | Service validation implemented; DB stays plain strings | Adding a DB-level guard if drift appears |
+| O3 | Can a version be registered before its artifact exists? | Resolved: `artifact_uri` required and non-blank | Upload workflows may revisit |
+| O4 | Does deleting a model with deployments cascade or get blocked? | Blocked is the intent; no deployment table yet, so M6 cascades | M7 deployments |
 | O5 | One model per router vs registry-driven routing | Static env config | Registry API + router integration |
 | O6 | `llama.cpp` image tag pinning | `:server` moves; pin during spike | Committing the llama image |
 | O7 | CPU throughput / demo model final choice | Qwen2.5-0.5B Q4_K_M proposed | M4a spike |
@@ -305,11 +350,13 @@ Last updated: 2026-11-09.
 | O9 | Streaming cancellation semantics | Generator `finally` closes upstream; no explicit cancel endpoint | P2 cancellation work |
 | O10 | Cost rates per model | Not modeled | Usage/billing |
 
-## 14. Commit trail (context for the log)
+## 16. Commit trail (context for the log)
 
 - `49d8657` monorepo scaffold.
 - `8aa5d1b`–`7963017` API foundation: config, sync/async DB, sessions,
   `system_metadata` model.
 - `d5c51de` metadata CRUD, Alembic, model registry schema, 42 tests passing.
-- M4a (router + llama-server + contract tests) is designed and accepted but
-  **not implemented** as of this log.
+- `79a4385` M4a: router, llama.cpp compose stack, contract tests; end-to-end
+  generation verified on CPU.
+- API keys + router auth implemented; API suite 48 passing.
+- M6 registry CRUD implemented; API suite 65 passing, router 11 passing.

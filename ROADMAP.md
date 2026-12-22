@@ -1,0 +1,42 @@
+# Sluice — Roadmap
+
+Milestones are vertical slices, ordered by the demo-critical path (decision
+D2). A milestone is **done** only when it is implemented, tested, and verified
+against the honest-scope rule (D4). Design detail lives in `decisions.md` and
+`docs/adr/`; this file only tracks order and state.
+
+Status values: **Done**, **In progress**, **Next**, **Planned**, **Deferred**.
+
+## P0 — resume-project target
+
+| # | Milestone | Scope | Status |
+|---|---|---|---|
+| M1 | Workspace foundation | uv/pnpm workspace, configs, docs skeleton | Done |
+| M2 | API foundation | settings, sync + async DB, sessions, errors, request IDs, logging, `system_metadata` | Done |
+| M3 | Metadata CRUD slice | schema → repository → service → route proof, Alembic | Done |
+| M4 | Registry schema | `models`, `model_versions` tables, ADR-0002, constraints | Done |
+| M4a | Data plane | router, `GET /v1/models`, chat completions (stream + non-stream), OpenAI errors, llama.cpp compose stack | Done |
+| M5 | API keys + router auth | hashed keys, create/list/revoke, `/v1/auth/verify`, router bearer enforcement + TTL cache | Done |
+| M6 | Registry CRUD | model + version create/read/list/update/delete with validation | Done |
+| M7 | Deployments | start/stop/delete/status over a model version, worker lifecycle | Planned |
+| M8 | Token accounting | per-request prompt/completion/total usage rows; usage API | Planned |
+| M9 | Core metrics | Prometheus `/metrics` on router and API, request/error/latency | Planned |
+| M10 | Registry-driven routing | router selects worker from registry/deployment state (O5) | Planned |
+| M11 | CI enforcement | lint + pytest (Testcontainers) in GitHub Actions (D86) | Planned |
+
+## P1 — after P0
+
+Embeddings, legacy completions, sampling params, tool calling, JSON mode,
+load balancing, queues/backpressure, MinIO artifacts, Grafana dashboards,
+benchmark harness, operator dashboard.
+
+## P2 — later
+
+`n`, logprobs, cancellation endpoint, vision, canary, caching, OpenTelemetry,
+CLI, Kubernetes manifests, Terraform modules, eval harness.
+
+## Known cleanup (non-blocking)
+
+- README/Makefile/API README staleness (D90).
+- Legacy `modelforge` path naming (D87).
+- `apps/inference-worker` remains an intentional scaffold (D8).
