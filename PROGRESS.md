@@ -7,6 +7,57 @@ Last updated: 2026-12-22
 
 ---
 
+## Checkpoint: M11 complete (2026-12-22)
+
+### Verified
+
+| Check | Command | Result |
+|---|---|---|
+| Lockfile | `uv lock --check` | resolved, no drift |
+| CI lint | `uv run ruff check apps/api apps/router` | All checks passed |
+| CI format | `uv run ruff format --check apps/api apps/router` | 111 files already formatted |
+| API | `apps/api` → `uv run pytest tests -q` | 143 passed |
+| Router | repo root → `uv run pytest apps/router/tests -q` | 76 passed |
+| Migration | `uv run alembic upgrade head` | at head |
+| Workflow syntax | YAML parse of `.github/workflows/python.yml` | `lint`, `test` jobs |
+| Schema drift | `alembic check` | no new operations |
+
+The exact workflow commands were run locally against the compose PostgreSQL
+using the CI token. The workflows have not executed on GitHub because M10/M11
+are intentionally unpushed; the first push will be the first remote run.
+
+### Completed this session
+
+- **M11 — CI enforcement.**
+  - `.github/workflows/python.yml`: a lint job (`ruff check`, `ruff format
+    --check`) and a test job with a PostgreSQL 16 service, Alembic migration,
+    API pytest, and router pytest. Runs cancel superseded jobs per ref.
+  - `uv sync --all-packages --all-extras --frozen` is the single install step;
+    the workflow and Makefile use the same commands as local development.
+  - Ruff configuration now enforces lint and formatting across both Python
+    services with narrow, documented ignores for FastAPI `Depends`, boundary
+    broad catches, failure-path blind-exception assertions, and side-effect
+    import `noqa`.
+  - Fixed the existing lint/format debt this exposed (import order, UTC alias,
+    unused imports, unused unpacking) without changing behavior.
+  - `make test`, `make lint`, and `make format` are real targets.
+  - Decisions D152–D155 and development docs updated.
+
+### Remaining limitations
+
+- Remote GitHub Actions has not run yet; no workflow status is claimed.
+- Testcontainers tests need a working Docker daemon; they run on GitHub's
+  Ubuntu runner and locally, not in restricted sandboxes.
+- CI does not yet build service images, scan containers, or publish artifacts
+  (future docker/security workflows).
+
+### Next step
+
+Push M10 + M11 when requested, then P1 work (embeddings/legacy completions,
+backpressure, artifact storage).
+
+---
+
 ## Checkpoint: M10 complete (2026-12-22)
 
 ### Verified

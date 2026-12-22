@@ -42,8 +42,8 @@ scripts/         # dev / deployment / testing helpers
 Implemented and tested locally through M10: model registry, deployment
 lifecycle (external llama.cpp workers), API keys, the OpenAI-compatible
 streaming router, registry/deployment-driven routing with failover, token
-accounting, and Prometheus/Grafana observability. Infrastructure provisioning
-(Terraform/Helm) and CI enforcement (M11) are next.
+accounting, Prometheus/Grafana observability, and CI-enforced lint plus
+Testcontainers tests. Infrastructure provisioning (Terraform/Helm) is next.
 
 ## Development roadmap
 

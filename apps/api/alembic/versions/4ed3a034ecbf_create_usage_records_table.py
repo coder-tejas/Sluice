@@ -8,9 +8,9 @@ Create Date: 2026-12-22 14:06:05.738391
 
 from collections.abc import Sequence
 
-from alembic import op
 import sqlalchemy as sa
 
+from alembic import op
 
 revision: str = "4ed3a034ecbf"
 down_revision: str | None = "911f0a6f947f"

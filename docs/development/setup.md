@@ -11,13 +11,25 @@ cd apps/api && alembic upgrade head # schema owned by migrations
 
 API health: `curl localhost:8000/v1/health/ready` → `{"status":"ready"}`.
 
+Install every service and test extra from the repository root (plain
+`uv sync` prunes test extras):
+
+```bash
+uv sync --all-packages --all-extras
+```
+
 Tests (from `apps/api`, with the dev DB up):
 
 ```bash
-uv sync --extra test   # plain `uv sync` prunes the pytest extra
 SLUICE_DATABASE_URL=postgresql://Sluice:Sluice@localhost:5432/Sluice \
   uv run pytest tests/ -q
+uv run pytest apps/router/tests -q
 ```
+
+`make test`, `make lint`, and `make format` wrap the same commands used by CI
+(`.github/workflows/python.yml`). CI migrates a PostgreSQL 16 service before the
+API suite; container-backed tests additionally start their own Testcontainers
+PostgreSQL.
 
 Unit tests mock the repository (no DB); container-backed integration
 tests spin their own PostgreSQL via Testcontainers.

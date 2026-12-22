@@ -62,9 +62,7 @@ def test_blank_or_oversize_rejected():
                 with pytest.raises(ValueError):
                     await service.create_entry(SystemMetadataCreate(key="   "))
                 with pytest.raises(ValueError):
-                    await service.create_entry(
-                        SystemMetadataCreate(key="k" * 129)
-                    )
+                    await service.create_entry(SystemMetadataCreate(key="k" * 129))
                 with pytest.raises(ValueError):
                     await service.create_entry(
                         SystemMetadataCreate(key="k", value="v" * 513)

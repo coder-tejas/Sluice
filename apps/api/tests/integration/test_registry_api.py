@@ -124,9 +124,7 @@ def test_registry_validation(client):
     )
     assert bad_type.status_code == 422
 
-    blank_name = client.post(
-        "/v1/models", json={"name": "   ", "model_type": "llm"}
-    )
+    blank_name = client.post("/v1/models", json={"name": "   ", "model_type": "llm"})
     assert blank_name.status_code == 422
 
     bad_slug = client.post(
@@ -194,11 +192,7 @@ def test_version_validation(client):
             ).status_code
             == 422
         )
-        assert (
-            client.get(f"/v1/models/{slug}/versions/9.9.9").status_code == 404
-        )
-        assert (
-            client.delete(f"/v1/models/{slug}/versions/9.9.9").status_code == 404
-        )
+        assert client.get(f"/v1/models/{slug}/versions/9.9.9").status_code == 404
+        assert client.delete(f"/v1/models/{slug}/versions/9.9.9").status_code == 404
     finally:
         client.delete(f"/v1/models/{slug}")

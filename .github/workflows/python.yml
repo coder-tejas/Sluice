@@ -1,10 +1,54 @@
 name: python
-on: [push, pull_request]
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: python-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  validate:
+  lint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v4
-      # Future: uv sync, pytest (unit/integration), ruff lint + format.
-      - run: python -m compileall apps packages -q
+      - run: uv sync --all-packages --all-extras --frozen
+      - run: uv run ruff check apps/api apps/router
+      - run: uv run ruff format --check apps/api apps/router
+
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: sluice
+          POSTGRES_PASSWORD: sluice
+          POSTGRES_DB: sluice
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sluice -d sluice"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      SLUICE_DATABASE_URL: postgresql://sluice:sluice@localhost:5432/sluice
+      SLUICE_INTERNAL_TOKEN: test-internal-token
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+      - run: uv sync --all-packages --all-extras --frozen
+
+      - name: Migrate control-plane database
+        working-directory: apps/api
+        run: uv run alembic upgrade head
+
+      - name: API tests
+        working-directory: apps/api
+        run: uv run pytest tests -q
+
+      - name: Router tests
+        run: uv run pytest apps/router/tests -q

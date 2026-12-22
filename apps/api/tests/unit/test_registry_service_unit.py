@@ -212,9 +212,7 @@ def test_blank_artifact_uri_never_reaches_repo():
 def test_duplicate_version_rolls_back():
     session, service = _service()
     service.models.get_by_slug.return_value = _model()
-    service.versions.create.side_effect = IntegrityError(
-        "INSERT", {}, Exception("dup")
-    )
+    service.versions.create.side_effect = IntegrityError("INSERT", {}, Exception("dup"))
 
     with pytest.raises(DuplicateVersionError):
         run(

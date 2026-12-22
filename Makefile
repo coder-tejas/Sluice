@@ -8,16 +8,14 @@ dev:
 	@echo "PENDING: dev orchestration lands with the first implemented service."
 
 test:
-	@echo "PENDING: test suites land with the first implemented service."
-	@exit 1
+	cd apps/api && ../../.venv/bin/python -m pytest tests -q
+	.venv/bin/python -m pytest apps/router/tests -q
 
 lint:
-	python -m compileall apps packages -q && echo "python syntax OK"
-	pnpm -r --if-present lint
+	.venv/bin/ruff check apps/api apps/router
 
 format:
-	@echo "PENDING: formatters (ruff/tsc) land with the first implemented service."
-	@exit 1
+	.venv/bin/ruff format apps/api apps/router
 
 build:
 	pnpm -r --if-present build

@@ -12,9 +12,7 @@ from app.core.middleware import RequestIDMiddleware
 def create_test_app():
     test_app = FastAPI()
 
-    test_app.add_middleware(
-        RequestIDMiddleware
-    )
+    test_app.add_middleware(RequestIDMiddleware)
 
     test_app.add_exception_handler(
         Exception,
@@ -33,9 +31,7 @@ def create_test_app():
 
     @test_app.get("/error")
     async def error():
-        raise RuntimeError(
-            "Something went wrong"
-        )
+        raise RuntimeError("Something went wrong")
 
     return test_app
 
@@ -48,24 +44,16 @@ def test_internal_error_does_not_expose_exception():
         raise_server_exceptions=False,
     )
 
-    response = client.get(
-        "/error"
-    )
+    response = client.get("/error")
 
     assert response.status_code == 500
 
     data = response.json()
 
-    assert data["error"]["code"] == (
-        "INTERNAL_SERVER_ERROR"
-    )
+    assert data["error"]["code"] == ("INTERNAL_SERVER_ERROR")
 
-    assert data["error"]["message"] == (
-        "An unexpected error occurred"
-    )
+    assert data["error"]["message"] == ("An unexpected error occurred")
 
-    assert "Something went wrong" not in (
-        response.text
-    )
+    assert "Something went wrong" not in (response.text)
 
     assert data["error"]["request_id"]

@@ -92,9 +92,7 @@ class RegistryService:
             raise ValueError("slug must not be blank")
 
     @staticmethod
-    def _validate_version(
-        version: str, runtime: str, artifact_uri: str
-    ) -> None:
+    def _validate_version(version: str, runtime: str, artifact_uri: str) -> None:
         if not version or not version.strip():
             raise ValueError("version must not be blank")
         if runtime not in RUNTIMES:
@@ -119,9 +117,7 @@ class RegistryService:
             raise DuplicateModelError(slug)
         return ModelRead.model_validate(entry)
 
-    async def list_models(
-        self, limit: int = 100, offset: int = 0
-    ) -> list[ModelRead]:
+    async def list_models(self, limit: int = 100, offset: int = 0) -> list[ModelRead]:
         return [
             ModelRead.model_validate(entry)
             for entry in await self.models.list(limit, offset)
@@ -181,9 +177,7 @@ class RegistryService:
         model = await self._get_model(slug)
         return [
             ModelVersionRead.model_validate(entry)
-            for entry in await self.versions.list_for_model(
-                model.id, limit, offset
-            )
+            for entry in await self.versions.list_for_model(model.id, limit, offset)
         ]
 
     async def _get_version(self, slug: str, version: str) -> ModelVersion:

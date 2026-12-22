@@ -22,7 +22,7 @@ Status values: **Done**, **In progress**, **Next**, **Planned**, **Deferred**.
 | M8 | Token accounting | per-request usage ledger, streaming + non-streaming capture, usage API | Done |
 | M9 | Core metrics | Prometheus `/metrics`, inference/accounting/deployment metrics, dashboards, alerts | Done |
 | M10 | Registry-driven routing | router selects worker from registry/deployment state (O5) | Done |
-| M11 | CI enforcement | lint + pytest (Testcontainers) in GitHub Actions (D86) | Next |
+| M11 | CI enforcement | lint + pytest (Testcontainers) in GitHub Actions (D86) | Done |
 
 ## P1 — after P0
 

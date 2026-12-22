@@ -556,6 +556,25 @@ Last updated: 2026-12-22.
   retries are gauges/counters without high-cardinality labels. Status:
   Implemented.
 
+- **D152. CI runs lint and tests for every push and pull request.** A `lint`
+  job enforces `ruff check` and `ruff format --check` across `apps/api` and
+  `apps/router`; a `test` job syncs the full uv workspace with all extras and
+  runs both pytest suites. Superseded runs on the same ref are cancelled.
+  Status: Implemented locally; first remote run lands with M11 push.
+- **D153. CI tests use a PostgreSQL service for environment-bound API tests
+  and Testcontainers for isolated schema/migration tests.** The service is
+  migrated with Alembic before pytest; Testcontainers starts its own
+  `postgres:16` so schema tests do not share state. Status: Implemented.
+- **D154. CI and local commands are the same.** The workflow uses `uv sync
+  --all-packages --all-extras --frozen`, `uv run`, and the same pytest
+  invocations exposed by `make test` / `make lint` / `make format`. Status:
+  Implemented.
+- **D155. Ruff ignores are limited to framework and boundary patterns**:
+  FastAPI `Depends` defaults, broad catches at HTTP/DB boundaries, blind
+  exception assertions in failure-path tests, and unused `noqa` for
+  side-effect imports. Everything else is enforced, including import order and
+  formatting. Status: Implemented.
+
 ## 18. Deferred and open decisions
 
 | # | Question | Current stance | Needed before |
@@ -592,3 +611,5 @@ Last updated: 2026-12-22.
 - M10 registry-driven routing implemented; API suite 143 passing, router 76
   passing, two real llama.cpp workers round-robin and fail over, deployment
   removal propagates through the snapshot.
+- M11 CI enforcement implemented; GitHub Actions lint + test jobs, service
+  PostgreSQL migration, Testcontainers suites, and Makefile targets.

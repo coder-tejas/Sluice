@@ -65,9 +65,7 @@ class SystemMetadataService:
     ) -> list[SystemMetadataRead]:
         return [self._read(e) for e in await self.repo.list(limit, offset)]
 
-    async def update_entry(
-        self, key: str, value: str | None
-    ) -> SystemMetadataRead:
+    async def update_entry(self, key: str, value: str | None) -> SystemMetadataRead:
         self._validate(key, value)
         entry = await self.repo.get_by_key(key)
         if entry is None:

@@ -2,11 +2,11 @@
 
 import os
 
-from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine, inspect, text
 from testcontainers.community.postgres import PostgresContainer
 
+from alembic import command
 from app.core.config import get_settings
 from tests.integration.conftest import CONTAINER_IMAGE, _base_url
 
@@ -36,9 +36,12 @@ def test_migration_cycle_from_scratch():
             assert "deployments" in tables
             assert "usage_records" in tables
             with engine.connect() as conn:
-                assert conn.execute(
-                    text("SELECT version_num FROM alembic_version")
-                ).scalar_one() is not None
+                assert (
+                    conn.execute(
+                        text("SELECT version_num FROM alembic_version")
+                    ).scalar_one()
+                    is not None
+                )
 
             command.downgrade(cfg, "base")
             tables = inspect(engine).get_table_names()

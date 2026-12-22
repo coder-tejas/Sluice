@@ -24,9 +24,7 @@ def _fresh_settings(monkeypatch, env: dict):
 
 
 def test_database_url_loads(monkeypatch):
-    settings = _fresh_settings(
-        monkeypatch, {"SLUICE_DATABASE_URL": VALID_URL}
-    )
+    settings = _fresh_settings(monkeypatch, {"SLUICE_DATABASE_URL": VALID_URL})
     assert str(settings.database_url) == VALID_URL
 
 

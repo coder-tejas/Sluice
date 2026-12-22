@@ -33,9 +33,7 @@ class SystemMetadataRepository:
         )
         return list(result.scalars().all())
 
-    async def update(
-        self, entry: SystemMetadata, value: str | None
-    ) -> SystemMetadata:
+    async def update(self, entry: SystemMetadata, value: str | None) -> SystemMetadata:
         entry.value = value
         await self.session.commit()
         await self.session.refresh(entry)

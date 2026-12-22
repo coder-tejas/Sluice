@@ -39,9 +39,7 @@ class ModelRepository:
         )
         return list(result.scalars().all())
 
-    async def update(
-        self, entry: Model, name: str, description: str | None
-    ) -> Model:
+    async def update(self, entry: Model, name: str, description: str | None) -> Model:
         entry.name = name
         entry.description = description
         await self.session.commit()

@@ -9,9 +9,7 @@ def _cleanup(client, *keys):
 def test_metadata_crud_via_api(client):
     key = "api-crud"
     try:
-        created = client.post(
-            "/v1/metadata", json={"key": key, "value": "v1"}
-        )
+        created = client.post("/v1/metadata", json={"key": key, "value": "v1"})
         assert created.status_code == 201, created.text
         body = created.json()
         assert body["key"] == key

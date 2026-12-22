@@ -1,7 +1,7 @@
 """Service logic with a mocked repository: no PostgreSQL, milliseconds."""
 
 import asyncio
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock
 
 import pytest
@@ -21,7 +21,7 @@ def run(coro):
 
 
 def _entry(**kwargs):
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     defaults = {
         "id": 1,
         "key": "k",
@@ -41,7 +41,7 @@ def _service():
 
 
 def test_create_delegates_and_returns_dto():
-    session, service = _service()
+    _session, service = _service()
     service.repo.create.return_value = _entry()
 
     result = run(service.create_entry(SystemMetadataCreate(key="k", value="v")))
@@ -80,7 +80,7 @@ def test_missing_entry_raises_not_found():
 
 
 def test_update_and_delete_flow():
-    session, service = _service()
+    _session, service = _service()
     service.repo.get_by_key.return_value = _entry(value="a")
     service.repo.update.return_value = _entry(value="b")
 

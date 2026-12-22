@@ -101,9 +101,7 @@ async def delete_model(slug: str, db: DbSession):
     status_code=201,
     response_model=ModelVersionRead,
 )
-async def create_model_version(
-    slug: str, data: ModelVersionCreate, db: DbSession
-):
+async def create_model_version(slug: str, data: ModelVersionCreate, db: DbSession):
     try:
         return await RegistryService(db).create_version(slug, data)
     except ValueError as e:
