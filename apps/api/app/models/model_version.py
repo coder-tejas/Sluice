@@ -37,6 +37,9 @@ class ModelVersion(Base):
     # Supported runtimes per ADR-0002: sklearn, vllm.
     runtime: Mapped[str] = mapped_column(String(64), nullable=False)
     artifact_uri: Mapped[str] = mapped_column(Text, nullable=False)
+    artifact_id: Mapped[int | None] = mapped_column(
+        ForeignKey("artifacts.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
     artifact_format: Mapped[str] = mapped_column(
         String(32), nullable=False, server_default="unknown"
     )

@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 ModelType = Literal[
     "llm",
@@ -76,8 +76,10 @@ class ModelVersionCreate(BaseModel):
     version: str = Field(min_length=1, max_length=64, pattern=VERSION_PATTERN)
     # Registry-time runtime hint retained for compatibility with M4-M11.
     runtime: Literal["sklearn", "vllm"]
-    # Required: a version without an artifact is not deployable (O3).
-    artifact_uri: str = Field(min_length=1, max_length=2048)
+    # Exactly one of artifact_id (managed/verified) or artifact_uri (external)
+    # is required; a version without an artifact is not deployable (O3).
+    artifact_uri: str | None = Field(default=None, min_length=1, max_length=2048)
+    artifact_id: int | None = Field(default=None, gt=0)
     # Derived from the artifact URI when omitted.
     artifact_format: str | None = Field(
         default=None, max_length=32, pattern=FORMAT_PATTERN
@@ -97,6 +99,12 @@ class ModelVersionCreate(BaseModel):
         value = value.lower()
         return value if value.startswith("sha256:") else f"sha256:{value}"
 
+    @model_validator(mode="after")
+    def _one_artifact_source(self):
+        if (self.artifact_id is None) == (self.artifact_uri is None):
+            raise ValueError("provide exactly one of artifact_id or artifact_uri")
+        return self
+
 
 class ModelVersionRead(BaseModel):
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
@@ -106,6 +114,7 @@ class ModelVersionRead(BaseModel):
     version: str
     runtime: Literal["sklearn", "vllm"]
     artifact_uri: str
+    artifact_id: int | None
     artifact_format: str
     artifact_checksum: str | None
     artifact_size_bytes: int | None

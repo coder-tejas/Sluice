@@ -36,7 +36,7 @@ top of a runtime-agnostic control plane and data plane.
 |---|---|---|
 | Product API | Registry, deployments, keys, usage, runtime catalogue | Implemented |
 | Model contracts | Task, artifact format, metadata, compatibility | Implemented (M13) |
-| Artifact management | Upload, checksum, storage, signed access | Planned (M14) |
+| Artifact management | Upload, checksum, storage, signed access | Implemented (M14); AWS live unverified |
 | Runtime adapters | Capability discovery, lifecycle, inference protocol | llama.cpp verified; others planned |
 | Inference router | Snapshot routing, load balancing, failover, streaming | Implemented |
 | Scheduler | Hardware and provider-aware placement | Planned |

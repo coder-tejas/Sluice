@@ -32,6 +32,13 @@ internal routing snapshot.
 | GET | `/v1/usage/summary` | Aggregated counts and token totals |
 | GET | `/v1/routing/snapshot` | Internal routing snapshot for the data plane |
 | GET | `/v1/runtimes` | Runtime capability catalogue |
+| POST | `/v1/artifacts/uploads` | Create a scoped upload session |
+| POST | `/v1/artifacts/uploads/{id}/complete` | Complete and verify upload (idempotent) |
+| DELETE | `/v1/artifacts/uploads/{id}` | Abort an upload |
+| GET | `/v1/artifacts` | List artifacts with filters/pagination |
+| GET | `/v1/artifacts/{id}` | Artifact metadata |
+| GET | `/v1/artifacts/{id}/download` | Short-lived download URLs |
+| DELETE | `/v1/artifacts/{id}` | Delete an unreferenced artifact |
 | GET | `/metrics` | Prometheus exposition (internal) |
 
 Registry rules: `model_type` is one of the supported categories (`llm`, `slm`,
@@ -49,7 +56,13 @@ requires a healthy `/health` probe;
 deleting a model or version with deployments is blocked (409); the worker
 process is managed outside Sluice (D104–D113, D157 in `decisions.md`).
 
-`GET /metrics` exposes control-plane, ingestion, and deployment metrics
+Artifact uploads use direct presigned PUT/multipart URLs; bytes never pass
+through FastAPI. Managed versions reference `artifact_id` and become deployable
+only after SHA-256/size verification. See `docs/architecture/artifacts.md` and
+ADR-0009.
+
+`GET /metrics` exposes control-plane, ingestion, deployment, and artifact
+metrics
 (see `docs/operations/metrics.md`). It is an internal endpoint and should not
 be publicly exposed.
 

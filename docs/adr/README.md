@@ -12,3 +12,4 @@ Index:
 - [ADR-0006](ADR-0006-universal-model-contracts.md) — Universal model and artifact contracts.
 - [ADR-0007](ADR-0007-runtime-capability-catalog.md) — Runtime capability catalogue.
 - [ADR-0008](ADR-0008-control-data-provider-boundaries.md) — Control plane, data plane, and provider boundaries.
+- [ADR-0009](ADR-0009-artifact-management.md) — Secure artifact management and integrity.

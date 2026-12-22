@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from app.api.v1.api_keys import router as api_keys_router
+from app.api.v1.artifacts import router as artifacts_router
 from app.api.v1.db import router as db_router
 from app.api.v1.deployments import router as deployments_router
 from app.api.v1.health import router as health_router
@@ -15,6 +16,7 @@ router.include_router(health_router)
 router.include_router(db_router)
 router.include_router(metadata_router)
 router.include_router(api_keys_router)
+router.include_router(artifacts_router)
 router.include_router(models_router)
 router.include_router(deployments_router)
 router.include_router(usage_router)

@@ -182,6 +182,7 @@ def test_create_version_delegates_with_model_id():
         artifact_format="unknown",
         artifact_checksum=None,
         artifact_size_bytes=None,
+        artifact_id=None,
         runtime_config={"n_estimators": 100},
         metadata={},
     )

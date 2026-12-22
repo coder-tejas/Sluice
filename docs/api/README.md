@@ -13,8 +13,13 @@ Implemented surfaces:
 - **Deployments** — attach a registered version to a llama.cpp worker and
   manage its lifecycle, documented below.
 - **Metadata** — internal key/value CRUD, kept as a layering proof (D48).
+- **Runtimes** — `GET /v1/runtimes` capability catalogue.
+- **Artifacts** — presigned upload sessions, verification, download
+  authorization, listing, deletion.
+- **Usage and metrics** — usage ingestion/query and Prometheus exposition.
 
-Usage and metrics endpoints are planned (see `ROADMAP.md`).
+Artifact endpoints are a trusted-operator surface in the current single-tenant
+deployment; project authorization is planned with M39.
 
 ## Model registry
 
@@ -44,16 +49,44 @@ Request bodies:
 ```json
 {
   "version": "1.0.0",
-  "runtime": "sklearn",
-  "artifact_uri": "s3://sluice-models/fraud/1.0.0/",
+  "runtime": "vllm",
+  "artifact_id": 42,
   "runtime_config": {"n_estimators": 100}
 }
 ```
 
-Validation: `model_type` ∈ {`traditional_ml`, `llm`}, `runtime` ∈ {`sklearn`,
-`vllm`}, `artifact_uri` required (≤2048 chars), version ≤64 chars matching
-`[A-Za-z0-9][A-Za-z0-9._-]*`. Versions are immutable; register a new one to
-change an artifact.
+Exactly one of `artifact_id` (verified managed artifact) or `artifact_uri`
+(external, unverified URI) is required. Managed versions inherit artifact
+format, checksum, and size and use `artifact://<id>` as their URI. Versions are
+immutable; register a new one to change an artifact. Model categories are
+extensible and `task` defaults from `model_type`.
+
+## Artifacts
+
+| Method | Path | Notes |
+|---|---|---|
+| POST | `/v1/artifacts/uploads` | 201; creates scoped single/multipart upload URLs |
+| POST | `/v1/artifacts/uploads/{id}/complete` | Idempotent; verifies SHA-256 and size |
+| DELETE | `/v1/artifacts/uploads/{id}` | Aborts an active session |
+| GET | `/v1/artifacts` | `limit`, `offset`, `status`, `kind`, `artifact_format` |
+| GET | `/v1/artifacts/{id}` | Metadata and manifest |
+| GET | `/v1/artifacts/{id}/download` | Short-lived signed URLs; no permanent URL |
+| DELETE | `/v1/artifacts/{id}` | 204; 409 if referenced by a version |
+
+Single-file create body:
+
+```json
+{
+  "name": "model.gguf",
+  "artifact_format": "gguf",
+  "size_bytes": 491400032,
+  "sha256": "74a4...a9db"
+}
+```
+
+Bundles provide `files: [{path, size_bytes, sha256}]` and omit top-level size
+and checksum. Completion fails if stored bytes do not match. See
+`docs/architecture/artifacts.md`.
 
 ## Deployments
 

@@ -8,3 +8,4 @@ class RuntimeRead(BaseModel):
     artifact_formats: list[str]
     protocols: list[str]
     hardware: list[str]
+    bundle_artifacts: bool

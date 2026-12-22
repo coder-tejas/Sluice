@@ -15,6 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.metrics import ApiMetrics
+from app.models.artifact import Artifact
 from app.models.deployment import Deployment
 from app.models.model import Model
 from app.repositories.deployment import DeploymentRepository
@@ -144,6 +145,15 @@ class DeploymentService:
         model = await self.session.get(Model, version.model_id)
         if model is None:
             raise DeploymentVersionNotFoundError(data.model_version_id)
+
+        if version.artifact_id is not None:
+            artifact = await self.session.get(Artifact, version.artifact_id)
+            if artifact is None or artifact.status != "ready":
+                raise ValueError("artifact is not ready for deployment")
+            if artifact.kind == "bundle" and not adapter.capabilities.bundle_artifacts:
+                raise ValueError(
+                    f"runtime {adapter.name} does not support bundle artifacts"
+                )
 
         runtime_capabilities = adapter.capabilities
         if not runtime_capabilities.supports(

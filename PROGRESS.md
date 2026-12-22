@@ -7,6 +7,124 @@ Last updated: 2026-12-22
 
 ---
 
+## Checkpoint: M14 complete — universal artifact management (2026-12-22)
+
+### Verified
+
+| Check | Command | Result |
+|---|---|---|
+| API | `apps/api` → `../../.venv/bin/python -m pytest tests -q` | 160 passed |
+| Router | repo root → `.venv/bin/python -m pytest apps/router/tests -q` | 82 passed |
+| Migration cycle | downgrade base → upgrade head | passed |
+| Schema drift | `alembic check` | no new operations |
+| Lint / format | `ruff check`, `ruff format --check` | clean, 127 files |
+| Compose | `docker compose config -q` | valid |
+| Dashboard | 55 PromQL queries against live Prometheus | 55 valid |
+
+### Real storage verification
+
+Local S3-compatible server: SeaweedFS 4.59 (MinIO's open-source server is
+archived and no longer distributable). Bucket: private `sluice-artifacts`.
+
+- Uploaded the real 491,400,032-byte Qwen2.5 GGUF through a presigned PUT.
+- Create session: 201; direct PUT: 200; complete/verify: 200.
+- SHA-256 matched the source bytes; download through a presigned GET matched
+  the original SHA-256 and byte count.
+- Upload time 1.61 s; completion + verification 1.51 s, approximately
+  309.5 MiB/s verification throughput on this host.
+- API RSS during verification: 105.8 MiB baseline → 106.5 MiB peak
+  (+0.7 MiB), consistent with streaming verification rather than buffering.
+- A 6 MiB multipart upload with two 5 MiB-part presigned URLs completed and
+  verified.
+- A two-file bundle (`config.json`, `weights/model.bin`) uploaded, verified,
+  and returned both signed download URLs.
+
+### Live registry/deployment verification
+
+- A managed GGUF artifact backed an immutable model version:
+  `artifact_uri=artifact://47`, inherited format/checksum/size.
+- Deployment creation for that version succeeded.
+- Deleting the referenced artifact returned 409.
+- An incomplete artifact could not back a version (422 `not ready`).
+- A wrong declared SHA-256 failed completion with 502 and left the artifact
+  failed; it could not back a version.
+- Cleanup deleted the deployment, version, artifact, and model.
+- Chat and embeddings through the router still returned 200 afterward.
+
+### Completed this session
+
+- **Storage abstraction:** `ArtifactStore` contract, S3 backend with private
+  verification client and public presigning client, deterministic local
+  backend, presigned single/multipart upload and download, streaming SHA-256
+  verification, deletion.
+- **Durable lifecycle:** `artifacts` and `artifact_uploads` tables, status
+  transitions, session expiry, idempotent and serialized completion, abort,
+  startup recovery for interrupted verification, deletion state.
+- **Integrity:** SHA-256 and size verification against stored bytes; ETags are
+  not checksums. Checksums normalized to `sha256:<hex>`.
+- **Manifests:** single-file and multi-file bundles with traversal-safe,
+  unique relative paths and per-file checksums.
+- **Registry integration:** `model_versions.artifact_id` RESTRICT link; managed
+  versions inherit verified metadata and use `artifact://<id>`; external URI
+  versions remain compatible.
+- **Deployment integration:** non-ready artifacts and unsupported bundles are
+  rejected before a deployment row is created.
+- **Quotas/limits:** per-artifact size, active sessions, storage quota reserved
+  under a PostgreSQL advisory lock, part count, verification concurrency, and
+  timeout.
+- **Metrics:** upload attempts/success/failure, bytes, verification duration,
+  storage operation latency/failures, quota rejections, deletions; dashboard
+  Artifacts row.
+- **Local storage:** SeaweedFS S3-compatible service; MinIO OSS archival
+  documented; AWS S3 guide added.
+- **Docs/decisions:** ADR-0009, artifact architecture, threat model updates,
+  API reference, runtime/provider matrices, local deployment, AWS S3 guide,
+  D171–D181.
+
+### Security guarantees and residual risks
+
+Guaranteed in code:
+
+- Artifacts are never deserialized by the control plane.
+- Manifest paths cannot escape the object prefix.
+- Buckets are private; presigned URLs are short-lived and never logged.
+- Managed versions/deployments require verified artifacts.
+- Referenced artifacts cannot be deleted.
+- Concurrent completion is serialized; interrupted verification fails closed.
+
+Residual:
+
+- Presigned URLs are bearer credentials until expiry; bucket versioning/object
+  lock is not configured by Sluice.
+- A client can upload more bytes than declared within a presigned window;
+  verification fails, but the object consumes storage until deletion.
+- No tenancy or per-project authorization yet; management and download
+  endpoints remain trusted-operator surfaces.
+- Abandoned multipart uploads are aborted on expiry handling/APIs, but no
+  continuous janitor runs.
+
+### Remaining limitations
+
+- AWS S3 is implemented through boto3 but has not been verified against live
+  AWS or IAM permissions.
+- No content deduplication, server-side encryption policy, lifecycle rules, or
+  presigned upload content-length pinning.
+- Bundle artifacts are stored and verified but llama.cpp does not support
+  bundle execution; deployment returns 422.
+- No Hugging Face or remote-HTTPS import yet; no SSRF-exposed importer exists.
+- Upload + verification throughput is single-host local S3-compatible storage,
+  not a cloud benchmark.
+- The earlier CI run on `c502736` hung in its API-test step and was cancelled;
+  local suites pass, but remote CI reliability still needs investigation.
+
+### Next incomplete milestone
+
+**M15 — vLLM runtime integration**: adapter, capability declaration,
+conformance tests, and a real local worker path without claiming GPU support
+before verification.
+
+---
+
 ## Checkpoint: M13 complete — universal model contracts (2026-12-22)
 
 Baseline note: local HEAD before M13 was `2a926e0` (M12 embeddings), not

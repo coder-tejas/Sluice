@@ -70,6 +70,22 @@ Deployment ids and model names are never labels. `routing_requests_total`
 counts logical requests once; `upstream_attempts_total` counts network
 attempts and can exceed it after failover.
 
+## Artifacts — `sluice_artifact.*` (producer: API)
+
+| Metric | Type | Unit | Labels | Meaning |
+|---|---|---|---|---|
+| `sluice_artifact_upload_attempts_total` | counter | sessions | `operation` | Upload sessions requested. |
+| `sluice_artifact_uploads_succeeded_total` | counter | uploads | `operation` | Uploads completed and verified. |
+| `sluice_artifact_upload_failures_total` | counter | uploads | `reason` | Failures (`verification`, `aborted`, `expired`). |
+| `sluice_artifact_bytes_uploaded_total` | counter | bytes | `backend` | Verified artifact bytes. |
+| `sluice_artifact_verification_duration_seconds` | histogram | s | — | Completion plus integrity verification duration. |
+| `sluice_artifact_storage_operations_total` | counter | operations | `operation`, `outcome` | Storage calls (`presign_put`, `presign_get`, `create_multipart`, `complete_multipart`, `verify`, `delete`). |
+| `sluice_artifact_storage_operation_duration_seconds` | histogram | s | `operation` | Storage call duration. |
+| `sluice_artifact_quota_rejections_total` | counter | requests | `reason` | Rejected by `artifact_size`, `active_uploads`, or `storage_quota`. |
+| `sluice_artifact_deleted_total` | counter | artifacts | `kind` | Deleted artifacts (`single`, `bundle`). |
+
+Artifact ids, object keys, model ids, and presigned URLs never become labels.
+
 ## Control plane HTTP — `sluice_api.*` (producer: `apps/api`)
 
 | Metric | Type | Unit | Labels | Meaning |

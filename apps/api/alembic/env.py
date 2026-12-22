@@ -9,6 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
 # Imported for side effects: registers tables on Base.metadata.
 import app.models.api_key
+import app.models.artifact
 import app.models.deployment
 import app.models.model
 import app.models.model_version

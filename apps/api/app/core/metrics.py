@@ -158,6 +158,62 @@ class ApiMetrics:
             registry=r,
         )
 
+        self.artifact_upload_attempts = Counter(
+            "sluice_artifact_upload_attempts_total",
+            "Artifact upload sessions requested.",
+            ["operation"],
+            registry=r,
+        )
+        self.artifact_uploads_succeeded = Counter(
+            "sluice_artifact_uploads_succeeded_total",
+            "Artifact uploads completed and verified.",
+            ["operation"],
+            registry=r,
+        )
+        self.artifact_upload_failures = Counter(
+            "sluice_artifact_upload_failures_total",
+            "Artifact upload failures by bounded reason.",
+            ["reason"],
+            registry=r,
+        )
+        self.artifact_bytes_uploaded = Counter(
+            "sluice_artifact_bytes_uploaded_total",
+            "Verified artifact bytes by storage backend.",
+            ["backend"],
+            registry=r,
+        )
+        self.artifact_verification_duration = Histogram(
+            "sluice_artifact_verification_duration_seconds",
+            "Artifact completion and integrity verification duration.",
+            buckets=LATENCY_BUCKETS + (120.0, 300.0, 600.0),
+            registry=r,
+        )
+        self.artifact_storage_operations = Counter(
+            "sluice_artifact_storage_operations_total",
+            "Artifact storage operations by operation and outcome.",
+            ["operation", "outcome"],
+            registry=r,
+        )
+        self.artifact_storage_duration = Histogram(
+            "sluice_artifact_storage_operation_duration_seconds",
+            "Artifact storage operation duration.",
+            ["operation"],
+            buckets=LATENCY_BUCKETS + (120.0, 300.0, 600.0),
+            registry=r,
+        )
+        self.artifact_quota_rejections = Counter(
+            "sluice_artifact_quota_rejections_total",
+            "Artifact requests rejected by configured limits.",
+            ["reason"],
+            registry=r,
+        )
+        self.artifact_deleted = Counter(
+            "sluice_artifact_deleted_total",
+            "Artifacts deleted by kind.",
+            ["kind"],
+            registry=r,
+        )
+
     @contextmanager
     def db_operation(self, operation: str):
         started = time.monotonic()

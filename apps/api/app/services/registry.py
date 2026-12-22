@@ -9,6 +9,7 @@ import re
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.artifact import Artifact
 from app.models.model import Model
 from app.models.model_version import ModelVersion
 from app.repositories.deployment import DeploymentRepository
@@ -183,19 +184,52 @@ class RegistryService:
         self, slug: str, data: ModelVersionCreate
     ) -> ModelVersionRead:
         model = await self._get_model(slug)
-        self._validate_version(data.version, data.runtime, data.artifact_uri)
-        artifact_format = data.artifact_format or derive_artifact_format(
-            data.artifact_uri.strip()
-        )
+        artifact_id = data.artifact_id
+        if artifact_id is not None:
+            artifact = await self.session.get(Artifact, artifact_id)
+            if artifact is None:
+                raise ValueError(f"artifact not found: {artifact_id}")
+            if artifact.status != "ready":
+                raise ValueError(
+                    f"artifact {artifact_id} is {artifact.status}, not ready"
+                )
+            if (
+                data.artifact_format is not None
+                and data.artifact_format != artifact.artifact_format
+            ):
+                raise ValueError("artifact_format does not match the artifact")
+            if (
+                data.artifact_checksum is not None
+                and data.artifact_checksum != artifact.sha256
+            ):
+                raise ValueError("artifact_checksum does not match the artifact")
+            if (
+                data.artifact_size_bytes is not None
+                and data.artifact_size_bytes != artifact.size_bytes
+            ):
+                raise ValueError("artifact_size_bytes does not match the artifact")
+            artifact_uri = f"artifact://{artifact.id}"
+            artifact_format = artifact.artifact_format
+            artifact_checksum = artifact.sha256
+            artifact_size_bytes = artifact.size_bytes
+        else:
+            self._validate_version(data.version, data.runtime, data.artifact_uri)
+            artifact_uri = data.artifact_uri.strip()
+            artifact_format = data.artifact_format or derive_artifact_format(
+                artifact_uri
+            )
+            artifact_checksum = data.artifact_checksum
+            artifact_size_bytes = data.artifact_size_bytes
         try:
             entry = await self.versions.create(
                 model_id=model.id,
                 version=data.version,
                 runtime=data.runtime,
-                artifact_uri=data.artifact_uri.strip(),
+                artifact_uri=artifact_uri,
                 artifact_format=artifact_format,
-                artifact_checksum=data.artifact_checksum,
-                artifact_size_bytes=data.artifact_size_bytes,
+                artifact_checksum=artifact_checksum,
+                artifact_size_bytes=artifact_size_bytes,
+                artifact_id=artifact_id,
                 runtime_config=data.runtime_config,
                 metadata=data.metadata,
             )

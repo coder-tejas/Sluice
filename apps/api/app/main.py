@@ -22,6 +22,8 @@ from app.core.metrics import METRICS
 from app.core.metrics_middleware import MetricsMiddleware
 from app.core.middleware import RequestIDMiddleware
 from app.runtime import build_runtimes
+from app.services.artifact import ArtifactService
+from app.services.artifact_store import build_artifact_store
 from app.services.deployment import DeploymentService
 
 settings = get_settings()
@@ -36,6 +38,7 @@ logger = structlog.get_logger("sluice")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    settings = get_settings()
     logger.info(
         "application_starting",
         app_name=settings.app_name,
@@ -50,6 +53,18 @@ async def lifespan(app: FastAPI):
     logger.info("database_connected")
 
     app.state.runtimes = build_runtimes(settings.worker_health_timeout)
+    app.state.artifact_store = build_artifact_store(settings)
+    try:
+        async with AsyncSessionLocal() as session:
+            recovered_artifacts = await ArtifactService(
+                session, app.state.artifact_store, settings, METRICS
+            ).recover_interrupted()
+        if recovered_artifacts:
+            logger.warning(
+                "artifact_verifications_recovered", count=recovered_artifacts
+            )
+    except Exception:
+        logger.exception("artifact_recovery_failed")
     # A transition that was in flight when the previous process died has no
     # adapter still working on it; fail it instead of leaving it half-started.
     try:
@@ -64,6 +79,7 @@ async def lifespan(app: FastAPI):
 
     yield
     await app.state.runtimes.aclose()
+    await app.state.artifact_store.aclose()
     await async_engine.dispose()
     logger.info("application_stopping")
 

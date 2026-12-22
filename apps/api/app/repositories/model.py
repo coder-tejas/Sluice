@@ -68,6 +68,7 @@ class ModelVersionRepository:
         artifact_format: str,
         artifact_checksum: str | None,
         artifact_size_bytes: int | None,
+        artifact_id: int | None,
         runtime_config: dict[str, Any],
         metadata: dict[str, Any],
     ) -> ModelVersion:
@@ -79,6 +80,7 @@ class ModelVersionRepository:
             artifact_format=artifact_format,
             artifact_checksum=artifact_checksum,
             artifact_size_bytes=artifact_size_bytes,
+            artifact_id=artifact_id,
             runtime_config=runtime_config,
             metadata_json=metadata,
         )

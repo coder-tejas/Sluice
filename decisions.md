@@ -635,6 +635,43 @@ Last updated: 2026-12-22.
   synchronous database dependency. Status: Accepted; provider interfaces land
   in M20+.
 
+- **D171. Artifacts use a provider-independent storage contract.** S3 is the
+  production backend; a local deterministic backend is used for tests. GCS and
+  Azure can implement the same interface later. Status: Implemented (M14).
+- **D172. Uploads go directly to object storage via short-lived presigned
+  URLs.** FastAPI never buffers model bytes. Single PUT and multipart sessions
+  are supported. Status: Implemented.
+- **D173. Managed artifacts become deployable only after SHA-256 and size
+  verification.** S3 ETags are never accepted as content checksums. Status:
+  Implemented.
+- **D174. Artifacts and upload sessions have explicit durable states.**
+  Pending, uploading, verifying, ready, failed, and deleting; sessions can be
+  active, completed, expired, or aborted. Interrupted verification fails closed
+  on control-plane restart. Status: Implemented.
+- **D175. Multi-file bundles use a path-based manifest.** Paths are relative,
+  unique, normalized, and traversal-safe; every file has its own checksum and
+  object key. Status: Implemented for storage; runtime bundle execution is not
+  implemented.
+- **D176. Managed artifacts link to immutable model versions by `artifact_id`.**
+  External URI versions remain supported with `artifact_id = NULL`. Versions
+  cannot reference artifacts that are not ready. Status: Implemented.
+- **D177. Referenced artifacts cannot be deleted.** Service checks return 409
+  and a RESTRICT foreign key backs the rule. Status: Implemented.
+- **D178. Quota reservation is serialized in PostgreSQL.** Active-session and
+  storage-byte limits are checked under an advisory lock before rows are
+  written. Status: Implemented.
+- **D179. Upload verification and cleanup are bounded and observable.**
+  Concurrency, size, part count, session lifetime, and verification timeout are
+  configurable; metrics use bounded operation/outcome labels. Status:
+  Implemented.
+- **D180. MinIO's open-source server is archived and no longer distributable.**
+  Local development and tests use SeaweedFS through the S3 API; the S3 backend
+  remains the production contract. Status: Implemented as an environment
+  adaptation.
+- **D181. AWS S3 production compatibility remains unverified.** No paid AWS
+  resources or credentials are used during development. Status: Explicitly
+  unverified.
+
 ## 18. Deferred and open decisions
 
 | # | Question | Current stance | Needed before |
@@ -678,3 +715,6 @@ Last updated: 2026-12-22.
 - M13 universal model contracts implemented; API suite 148 passing, router 82
   passing, migration backfills verified, runtime catalogue and 422
   compatibility enforcement verified against the live control plane.
+- M14 artifact management implemented; API suite 160 passing, router 82
+  passing, 469 MiB GGUF uploaded/verified through a real S3-compatible backend,
+  referenced-deletion and checksum-mismatch paths verified.

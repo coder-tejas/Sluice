@@ -5,8 +5,8 @@ contract is verified. No paid infrastructure is provisioned by tests.
 
 | Provider | Compute | Storage | Registry | Status |
 |---|---|---|---|---|
-| Local Docker / Compose | Containers on the development host | PostgreSQL, MinIO planned | Local images | Available for development |
-| AWS | EC2/EKS planned | S3 planned | ECR planned | Planned (M21-M22) |
+| Local Docker / Compose | Containers on the development host | PostgreSQL, SeaweedFS S3 | Local images | Available for development |
+| AWS | EC2/EKS planned | S3 backend implemented, live AWS unverified | ECR planned | Storage implemented; compute planned (M21-M22) |
 | GCP | GCE/GKE planned | GCS planned | Artifact Registry planned | Planned (M42) |
 | Azure | VM/AKS planned | Blob planned | ACR planned | Planned (M43) |
 | RunPod / Lambda / Vast | Evaluation only | — | — | Candidate (M43) |

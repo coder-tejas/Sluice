@@ -5,8 +5,8 @@ artifacts, deployments, jobs, usage, and cost management over a data plane of
 runtimes and inference workers, with provider interfaces for local and cloud
 compute.
 
-Status: foundation implemented through M13; artifact management, additional
-runtimes, and cloud providers are planned.
+Status: foundation implemented through M14; additional runtimes and cloud
+providers are planned.
 
 ## Layers
 
@@ -30,19 +30,20 @@ flowchart TB
   behavior they actually support.
 - **Providers** provision compute, storage, and networking behind a separate
   contract; they do not define model or inference semantics.
-- **Artifacts** are external objects with immutable metadata and checksums
-  (storage backend lands in M14).
+- **Artifacts** are untrusted external objects with immutable metadata,
+  presigned access, manifests, and verified checksums.
 
 ## Current boundaries
 
 | Concern | Implemented | Planned |
 |---|---|---|
-| Model contract | task, artifact format/checksum/size, metadata | richer schemas and validation (M14) |
+| Model contract | task, artifact format/checksum/size, metadata | richer semantic validation |
+| Artifacts | uploads, SHA-256 verification, bundles, quotas, S3-compatible storage | deduplication, live AWS validation |
 | Runtime | external llama.cpp (chat, embeddings, GGUF, CPU) | vLLM, ONNX, sklearn, custom containers |
 | Routing | snapshot, round-robin, cooldown, failover, capability filtering | queues/backpressure, autoscaling |
 | Providers | local Docker/Compose | AWS, Kubernetes, GCP, others |
 | Jobs | none | optimization, benchmarking, training |
 | Tenancy | single local operator | projects, quotas, audit |
 
-See `VISION.md`, `ROADMAP.md`, ADR-0006/0007/0008, and the data-plane,
+See `VISION.md`, `ROADMAP.md`, ADR-0006/0007/0008/0009, and the data-plane,
 runtime-matrix, provider-matrix, and threat-model documents.

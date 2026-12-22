@@ -33,8 +33,8 @@ Status values: **Done**, **In progress**, **Next**, **Planned**, **Blocked**,
 | # | Milestone | Scope | Status |
 |---|---|---|---|
 | M13 | Universal model contracts | tasks, artifact metadata, runtime capability catalogue, compatibility checks | Done |
-| M14 | Artifact management | uploads, checksums, S3/MinIO, signed access, cache/quota foundations | Next |
-| M15 | vLLM runtime | adapter, conformance tests, managed/external worker path | Planned |
+| M14 | Artifact management | uploads, checksums, S3-compatible storage, signed access, quotas | Done |
+| M15 | vLLM runtime | adapter, conformance tests, managed/external worker path | Next |
 | M16 | ONNX Runtime | adapter for ONNX artifacts and generic prediction | Planned |
 | M17 | Scikit-learn / traditional ML | artifact validation and prediction protocol | Planned |
 | M18 | Custom container runtime | bring-your-own-image contract and isolation baseline | Planned |

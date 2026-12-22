@@ -24,6 +24,7 @@ class RuntimeCapabilities:
     artifact_formats: frozenset[str]
     protocols: frozenset[str]
     hardware: frozenset[str]
+    bundle_artifacts: bool = False
 
     def supports(self, *, task: str, artifact_format: str) -> bool:
         return task in self.tasks and artifact_format in self.artifact_formats
