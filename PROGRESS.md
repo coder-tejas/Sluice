@@ -17,7 +17,7 @@ Last updated: 2026-12-22
 | Router | repo root → `.venv/bin/python -m pytest apps/router/tests -q` | 82 passed |
 | Migration cycle | downgrade base → upgrade head | passed |
 | Schema drift | `alembic check` | no new operations |
-| Lint / format | `ruff check`, `ruff format --check` | clean, 127 files |
+| Lint / format | `ruff check`, `ruff format --check` | clean, 129 files |
 | Compose | `docker compose config -q` | valid |
 | Dashboard | 55 PromQL queries against live Prometheus | 55 valid |
 
@@ -77,9 +77,14 @@ archived and no longer distributable). Bucket: private `sluice-artifacts`.
   Artifacts row.
 - **Local storage:** SeaweedFS S3-compatible service; MinIO OSS archival
   documented; AWS S3 guide added.
+- **Worker cache foundation:** checksum-keyed, atomic, concurrent-download
+  deduplication, integrity checks, bounded LRU eviction, and safe cleanup.
+- **Concurrency fix:** deployment lifecycle early returns and exception paths
+  release row locks instead of holding them until session close, removing the
+  concurrent start/stop deadlock that also hung CI.
 - **Docs/decisions:** ADR-0009, artifact architecture, threat model updates,
   API reference, runtime/provider matrices, local deployment, AWS S3 guide,
-  D171–D181.
+  D171–D183.
 
 ### Security guarantees and residual risks
 
