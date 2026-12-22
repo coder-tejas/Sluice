@@ -16,11 +16,12 @@ from urllib.parse import urlsplit
 
 import httpx
 import structlog
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 logger = structlog.get_logger("sluice_router.routing")
 
 SUPPORTED_RUNTIMES = frozenset({"llama_cpp_external"})
+CAPABILITIES = frozenset({"chat", "embeddings"})
 RETRYABLE_STATUS = frozenset({502, 503, 504})
 
 
@@ -82,6 +83,7 @@ class SnapshotDeploymentIn(BaseModel):
     model_version: str
     runtime: str
     worker_endpoint: str
+    capabilities: list[str] = Field(default_factory=lambda: ["chat"])
     upstream_model: str | None = None
 
 
@@ -103,6 +105,7 @@ class RouteEntry:
     model_version: str
     runtime: str
     worker_endpoint: str
+    capabilities: tuple[str, ...]
     upstream_model: str | None
 
     @property
@@ -179,6 +182,13 @@ def _build_snapshot(payload: dict, fetched_at: float) -> RouteSnapshot:
             continue
         if not _valid_endpoint(deployment.worker_endpoint):
             continue
+        if not deployment.capabilities:
+            continue
+        capabilities = tuple(
+            name for name in ("chat", "embeddings") if name in deployment.capabilities
+        )
+        if not capabilities:
+            continue
         info = models.get(deployment.model)
         if info is None or info.model_id != deployment.model_id:
             continue
@@ -193,6 +203,7 @@ def _build_snapshot(payload: dict, fetched_at: float) -> RouteSnapshot:
             model_version=deployment.model_version,
             runtime=deployment.runtime,
             worker_endpoint=deployment.worker_endpoint.rstrip("/"),
+            capabilities=capabilities,
             upstream_model=deployment.upstream_model,
         )
         entries.setdefault((deployment.model_id, deployment.version_id), []).append(
@@ -354,7 +365,11 @@ class RoutingTable:
         return True
 
     def acquire(
-        self, requested: str, exclude: frozenset[int] = frozenset()
+        self,
+        requested: str,
+        exclude: frozenset[int] = frozenset(),
+        *,
+        operation: str = "chat",
     ) -> RouteLease:
         snapshot = self._snapshot
         if snapshot is None or self.is_stale():
@@ -386,9 +401,14 @@ class RoutingTable:
         if not entries:
             raise ModelUnavailableError(requested)
 
+        compatible = [entry for entry in entries if operation in entry.capabilities]
+        if not compatible:
+            raise ModelUnavailableError(
+                f"no worker supports {operation} for {requested}"
+            )
         candidates = [
             entry
-            for entry in entries
+            for entry in compatible
             if entry.deployment_id not in exclude
             and not self._cooling(entry.deployment_id)
         ]

@@ -177,7 +177,7 @@ def test_non_streaming_request_metrics():
         value(
             metrics,
             "sluice_inference_requests_total",
-            {"streaming": "false", "outcome": "success"},
+            {"streaming": "false", "outcome": "success", "operation": "chat"},
         )
         == 1
     )
@@ -210,7 +210,7 @@ def test_malformed_request_counts_http_but_not_inference():
         value(
             metrics,
             "sluice_inference_requests_total",
-            {"streaming": "false", "outcome": "success"},
+            {"streaming": "false", "outcome": "success", "operation": "chat"},
         )
         is None
     )
@@ -237,7 +237,7 @@ def test_upstream_http_error_is_counted():
         value(
             metrics,
             "sluice_inference_requests_total",
-            {"streaming": "false", "outcome": "upstream_error"},
+            {"streaming": "false", "outcome": "upstream_error", "operation": "chat"},
         )
         == 1
     )
@@ -279,7 +279,7 @@ def test_upstream_timeout_is_counted():
         value(
             metrics,
             "sluice_inference_requests_total",
-            {"streaming": "false", "outcome": "timeout"},
+            {"streaming": "false", "outcome": "timeout", "operation": "chat"},
         )
         == 1
     )
@@ -303,7 +303,7 @@ def test_streaming_metrics_include_completion_and_ttft():
         value(
             metrics,
             "sluice_inference_requests_total",
-            {"streaming": "true", "outcome": "success"},
+            {"streaming": "true", "outcome": "success", "operation": "chat"},
         )
         == 1
     )
@@ -313,7 +313,7 @@ def test_streaming_metrics_include_completion_and_ttft():
     duration_sum = value(
         metrics,
         "sluice_inference_request_duration_seconds_sum",
-        {"streaming": "true"},
+        {"streaming": "true", "operation": "chat"},
     )
     assert duration_sum >= 0.05
     assert value(metrics, "sluice_inference_completion_tokens_total") == 2
@@ -366,7 +366,7 @@ def test_client_disconnect_outcome_counts_interruption():
         value(
             metrics,
             "sluice_inference_requests_total",
-            {"streaming": "true", "outcome": "client_disconnect"},
+            {"streaming": "true", "outcome": "client_disconnect", "operation": "chat"},
         )
         == 1
     )

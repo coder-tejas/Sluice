@@ -7,6 +7,93 @@ Last updated: 2026-12-22
 
 ---
 
+## Checkpoint: M12 complete — embeddings (2026-12-22)
+
+### Verified
+
+| Check | Command | Result |
+|---|---|---|
+| API | `apps/api` → `../../.venv/bin/python -m pytest tests -q` | 145 passed |
+| Router | repo root → `.venv/bin/python -m pytest apps/router/tests -q` | 82 passed |
+| Lint | `ruff check apps/api apps/router` | clean |
+| Format | `ruff format --check apps/api apps/router` | clean |
+| Schema drift | `alembic check` | no new operations (M12 adds no migration) |
+| Compose | `docker compose config -q` | valid |
+| Alert rules | `promtool check rules` | 10 rules valid |
+| Dashboard | all 51 panel PromQL queries against live Prometheus | 51 valid |
+
+Real stack (postgres, api, router, llama-server with `--embeddings
+--pooling mean`):
+
+- `/v1/embeddings` returned two 896-dimensional vectors for a two-item input,
+  model rewritten to the public id, usage `prompt_tokens=4,total_tokens=4`.
+- The persisted usage row recorded `prompt=4, completion=0, total=4`,
+  `usage_status=complete`, attributed to deployment 125 / version 142.
+- Chat still returned 200 on the same worker after embeddings were enabled.
+- A chat-only deployment for a second model rejected embeddings with 503
+  `model_unavailable` before any upstream call.
+- Stopping the worker produced 502 `upstream_unavailable` for embeddings;
+  restarting it restored 200 after cooldown.
+- Prometheus exposed
+  `sluice_inference_requests_total{operation="embeddings",outcome="success"}`.
+- Ten measured samples: embeddings median 65 ms (63–72 ms); chat with
+  `max_tokens=8` median 198 ms (146–247 ms). These are single-host CPU
+  observations, not benchmarks.
+- Router series: 226 after chat + embeddings histograms.
+
+### Completed this session
+
+- **M12 — OpenAI-compatible embeddings.**
+  - Router `POST /v1/embeddings` with string/array input validation (max 2048
+    array items), streaming rejection, routing/retry/failover through the same
+    lease path as chat, public model-id rewriting, and honest usage accounting
+    (prompt tokens, zero completion).
+  - Shared non-streaming proxy helper removes duplicated retry/accounting code
+    between chat and embeddings without changing chat behavior.
+  - Deployment capabilities (`runtime_config.capabilities`): `chat`,
+    `embeddings`, or both; omitted means chat-only. Invalid lists fail at
+    creation. Snapshots carry capabilities and the router filters per
+    operation.
+  - Registry accepts `model_type=embedding`; capability remains deployment
+    state, not inferred from model type.
+  - Inference metrics add a bounded `operation` label; dashboard mode panel
+    breaks down chat vs embeddings.
+  - Demo worker starts with `--embeddings --pooling mean`; bootstrap deployments
+    declare both capabilities.
+  - Decisions D156–D162, roadmap P1 table, router/API/data-plane/inference
+    docs, metrics reference, and dashboard updated.
+- Tests: 6 router embeddings/capability tests (success, validation, capability
+  rejection, failover, usage shape) plus API capability/snapshot/model-type
+  tests.
+
+### Performance and cardinality
+
+- Embedding selection and accounting are in-memory; no new network hop on the
+  hot path beyond the existing snapshot refresh.
+- The `operation` label has two values. No model, deployment, or input text is
+  a metric label.
+- Input arrays are capped at 2048 items; single strings are bounded by the
+  worker context, not the router.
+
+### Remaining limitations
+
+- The demo uses Qwen2.5-Instruct mean-pooled embeddings to validate the
+  technical path, not retrieval quality. Use a model trained for embeddings in
+  production.
+- `dimensions` and `encoding_format` are forwarded but not interpreted by the
+  router; llama.cpp decides support.
+- Embeddings are non-streaming by API contract; `stream=true` is rejected.
+- Capability is operator-declared, not probed. A worker started without
+  embeddings still becomes eligible if the deployment declares them, and the
+  first request surfaces the upstream 501.
+
+### Next incomplete milestone
+
+Legacy completions (`POST /v1/completions`, stream and non-stream), the next
+open P1 slice in ROADMAP.md.
+
+---
+
 ## Checkpoint: M11 complete (2026-12-22)
 
 ### Verified

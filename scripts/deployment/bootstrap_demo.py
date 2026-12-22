@@ -117,7 +117,10 @@ def ensure_deployment(
             "model_version_id": version_id,
             "runtime": "llama_cpp_external",
             "worker_endpoint": endpoint,
-            "runtime_config": {"upstream_model": upstream},
+            "runtime_config": {
+                "upstream_model": upstream,
+                "capabilities": ["chat", "embeddings"],
+            },
         },
     )
     if status == 201:

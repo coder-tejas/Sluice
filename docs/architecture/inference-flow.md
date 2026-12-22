@@ -6,7 +6,9 @@ plus async jobs (SQS), retries, fallback, tracing, and usage accounting.
 ## Routing (M10)
 
 1. The router verifies the bearer key through the control plane (cached).
-2. It resolves the requested model against its current routing snapshot:
+2. It resolves the requested operation (`chat` or `embeddings`) and model
+   against its current routing snapshot. Deployments without the requested
+   capability are not candidates:
    unknown model → 404, no ready version or worker → 503, stale snapshot → 503.
 3. It leases a worker for the selected version (round-robin, in-flight count)
    and forwards the request with the deployment upstream alias when configured.

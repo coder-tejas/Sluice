@@ -24,6 +24,7 @@ from app.schemas.deployment import (
     DeploymentRead,
     DeploymentStatus,
 )
+from app.services.capabilities import deployment_capabilities
 from app.services.endpoint import validate_worker_endpoint
 
 INTERRUPTED_REASON = "control plane restarted during a deployment transition"
@@ -125,6 +126,7 @@ class DeploymentService:
         if not name:
             raise ValueError("name must not be blank")
         endpoint = validate_worker_endpoint(data.worker_endpoint)
+        deployment_capabilities(data.runtime_config)
         self._adapter(data.runtime)
 
         version = await self.versions.get_by_id(data.model_version_id)

@@ -590,8 +590,8 @@
             "type": "prometheus",
             "uid": "sluice-prometheus"
           },
-          "expr": "sum by (streaming) (rate(sluice_inference_requests_total[5m]))",
-          "legendFormat": "streaming={{streaming}}"
+          "expr": "sum by (streaming, operation) (rate(sluice_inference_requests_total[5m]))",
+          "legendFormat": "{{operation}} streaming={{streaming}}"
         }
       ]
     },

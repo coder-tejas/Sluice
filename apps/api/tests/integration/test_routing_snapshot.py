@@ -54,7 +54,10 @@ async def _seed(url: str) -> dict:
                 desired_state="ready",
                 observed_state="ready",
                 worker_endpoint="http://worker2:8080",
-                runtime_config={"upstream_model": "deployment-alias"},
+                runtime_config={
+                    "upstream_model": "deployment-alias",
+                    "capabilities": ["chat", "embeddings"],
+                },
             )
             pending = Deployment(
                 name=_name("dep"),
@@ -133,6 +136,8 @@ def test_snapshot_includes_only_ready_supported_deployments(container_db_url):
     assert deployments[0].worker_endpoint == "http://worker1:8080"
     assert deployments[0].upstream_model == "version-alias"
     assert deployments[1].upstream_model == "deployment-alias"
+    assert deployments[1].capabilities == ["chat", "embeddings"]
+    assert deployments[0].capabilities == ["chat"]
 
 
 def test_revision_is_stable_and_generated_at_moves(container_db_url):

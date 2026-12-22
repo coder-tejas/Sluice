@@ -144,6 +144,16 @@ def test_registry_validation(client):
     assert missing_model.status_code == 404
 
 
+def test_embedding_model_type_is_accepted(client):
+    slug = f"embed-{uuid.uuid4().hex[:8]}"
+    created = client.post(
+        "/v1/models",
+        json={"name": "Embedding Model", "slug": slug, "model_type": "embedding"},
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["model_type"] == "embedding"
+
+
 def test_version_validation(client):
     slug = _slug("validate")
     try:

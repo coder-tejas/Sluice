@@ -19,11 +19,11 @@ ids, raw URLs, endpoints, exception text, and user input are never labels.
 
 | Metric | Type | Unit | Labels | Meaning |
 |---|---|---|---|---|
-| `sluice_inference_requests_total` | counter | requests | `streaming`, `outcome` | Completed inference attempts by outcome. |
-| `sluice_inference_request_duration_seconds` | histogram | s | `streaming` | Inference duration through completion. |
+| `sluice_inference_requests_total` | counter | requests | `streaming`, `outcome`, `operation` | Completed inference attempts by outcome and operation (`chat`, `embeddings`). |
+| `sluice_inference_request_duration_seconds` | histogram | s | `streaming`, `operation` | Inference duration through completion. |
 | `sluice_inference_time_to_first_token_seconds` | histogram | s | — | From inference start to the first non-empty generated content event. Excludes role-only, empty-delta, and usage-only SSE events. Includes request handling, queueing, and upstream connection time. Never observed for non-streaming responses. |
 | `sluice_inference_prompt_tokens_total` | counter | tokens | — | Authoritative prompt tokens from the runtime. |
-| `sluice_inference_completion_tokens_total` | counter | tokens | — | Authoritative completion tokens from the runtime. |
+| `sluice_inference_completion_tokens_total` | counter | tokens | — | Authoritative completion tokens from the runtime; embeddings contribute zero. |
 | `sluice_inference_generated_tokens_per_second` | histogram | tokens/s | — | Per-request `completion_tokens / (duration − TTFT)`; without TTFT, the full request duration is the denominator. Only observed when authoritative usage exists. |
 | `sluice_inference_requests_in_flight` | gauge | requests | — | Inference requests currently being served. |
 | `sluice_inference_stream_interruptions_total` | counter | streams | — | Streams ended by client disconnect or cancellation. |

@@ -170,6 +170,52 @@ def test_version_pinning_and_latest_ready_version():
     run(scenario())
 
 
+def test_capabilities_gate_chat_and_embeddings_selection():
+    async def scenario():
+        payload = snapshot_payload()
+        payload["deployments"][0]["capabilities"] = ["chat"]
+        payload["deployments"].append(
+            {
+                "deployment_id": 2,
+                "model_id": 1,
+                "version_id": 1,
+                "model": MODEL,
+                "model_version": "1.0.0",
+                "runtime": "llama_cpp_external",
+                "worker_endpoint": "http://embed:8080",
+                "capabilities": ["embeddings"],
+                "upstream_model": None,
+            }
+        )
+        routing = table(payload)
+        await routing.load_once()
+        chat = routing.acquire(MODEL)
+        embed = routing.acquire(MODEL, operation="embeddings")
+        try:
+            assert chat.entry.deployment_id == 1
+            assert embed.entry.deployment_id == 2
+        finally:
+            chat.release()
+            embed.release()
+
+        chat_only = table(snapshot_payload())
+        await chat_only.load_once()
+        with pytest.raises(ModelUnavailableError):
+            # The default snapshot payload has no capabilities key, so the
+            # router treats it as chat-only.
+            chat_only.acquire(MODEL, operation="embeddings")
+
+        unknown = snapshot_payload()
+        unknown["deployments"][0]["capabilities"] = ["vision"]
+        unsupported = table(unknown)
+        await unsupported.load_once()
+        assert unsupported.snapshot.eligible_deployments == 0
+        with pytest.raises(ModelUnavailableError):
+            unsupported.acquire(MODEL)
+
+    run(scenario())
+
+
 def test_cooldown_skips_failed_worker_until_success_marks_it():
     async def scenario():
         routing = table(two_worker_payload(), cooldown=30.0)

@@ -3,7 +3,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-ModelType = Literal["traditional_ml", "llm"]
+ModelType = Literal["traditional_ml", "llm", "embedding"]
 Runtime = Literal["sklearn", "vllm"]
 
 SLUG_PATTERN = r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$"

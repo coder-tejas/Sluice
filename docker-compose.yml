@@ -72,6 +72,9 @@ services:
       - "4096"
       - "--threads"
       - "4"
+      - "--embeddings"
+      - "--pooling"
+      - "mean"
       - "--metrics"
     ports:
       - "8080:8080"

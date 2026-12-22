@@ -575,6 +575,34 @@ Last updated: 2026-12-22.
   side-effect imports. Everything else is enforced, including import order and
   formatting. Status: Implemented.
 
+- **D156. M12 is the first P1 slice: OpenAI-compatible embeddings.** The
+  router serves `POST /v1/embeddings` through the same snapshot, auth,
+  accounting, retry, and failover path as chat. Status: Implemented.
+- **D157. Deployments declare capabilities in `runtime_config.capabilities`.**
+  Values are `chat` and/or `embeddings`; a deployment without the key is
+  chat-only for backward compatibility. Empty or unknown lists are rejected
+  at creation and omitted defensively from the snapshot. The router selects
+  only deployments that support the requested operation. Status: Implemented.
+- **D158. `embedding` is a registry model type, but capability is deployment
+  state, not inferred from model type.** A model can be served for chat and
+  embeddings when its worker supports both. Status: Implemented.
+- **D159. Embeddings requests are validated and bounded before routing.**
+  `input` must be a non-empty string or array of at most 2048 items; streaming
+  is rejected with 400. The body is forwarded verbatim apart from the upstream
+  model alias. Failover and cooldown match chat. Status: Implemented.
+- **D160. Embedding usage counts prompt tokens and zero completion tokens.**
+  llama.cpp reports prompt/total only; the router records completion=0 so the
+  existing `total = prompt + completion` invariant holds without a schema
+  migration. Missing or inconsistent usage is recorded as unavailable.
+  Status: Implemented.
+- **D161. Inference metrics carry a bounded `operation` label** (`chat` or
+  `embeddings`) on request and duration series. No model or deployment label
+  is added. Status: Implemented.
+- **D162. The demo worker enables `--embeddings --pooling mean`.** Qwen2.5
+  instruct embeddings validate the technical path, not similarity quality;
+  production embedding traffic should use a model trained for retrieval.
+  Status: Implemented for local development.
+
 ## 18. Deferred and open decisions
 
 | # | Question | Current stance | Needed before |
@@ -613,3 +641,5 @@ Last updated: 2026-12-22.
   removal propagates through the snapshot.
 - M11 CI enforcement implemented; GitHub Actions lint + test jobs, service
   PostgreSQL migration, Testcontainers suites, and Makefile targets.
+- M12 embeddings implemented; API suite 145 passing, router 82 passing, live
+  embeddings and chat served by one worker, capability rejection verified.

@@ -26,9 +26,16 @@ Status values: **Done**, **In progress**, **Next**, **Planned**, **Deferred**.
 
 ## P1 — after P0
 
-Embeddings, legacy completions, sampling params, tool calling, JSON mode,
-load balancing, queues/backpressure, MinIO artifacts, Grafana dashboards,
-benchmark harness, operator dashboard.
+| # | Milestone | Scope | Status |
+|---|---|---|---|
+| M12 | Embeddings API | `/v1/embeddings`, capability-aware deployments, usage/metrics | Done |
+| — | Legacy completions | `/v1/completions` (stream + non-stream) | Planned |
+| — | Sampling params | OpenAI parameter parity and validation | Planned |
+| — | Tool calling and JSON mode | Structured outputs on chat | Planned |
+| — | Backpressure and queues | Bounded admission, 429/503 policy | Planned |
+| — | MinIO artifacts | Upload and artifact-backed versions | Planned |
+| — | Benchmark harness | Repeatable throughput/latency runs | Planned |
+| — | Operator dashboard | Registry/deployment/routing operations view | Planned |
 
 ## P2 — later
 

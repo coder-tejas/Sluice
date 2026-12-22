@@ -21,7 +21,7 @@ from app.schemas.model import (
     ModelVersionRead,
 )
 
-MODEL_TYPES = frozenset({"traditional_ml", "llm"})
+MODEL_TYPES = frozenset({"traditional_ml", "llm", "embedding"})
 RUNTIMES = frozenset({"sklearn", "vllm"})
 MAX_SLUG_LENGTH = 128
 _UNSAFE_SLUG = re.compile(r"[^a-z0-9]+")

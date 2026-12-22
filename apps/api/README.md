@@ -33,14 +33,16 @@ internal routing snapshot.
 | GET | `/v1/routing/snapshot` | Internal routing snapshot for the data plane |
 | GET | `/metrics` | Prometheus exposition (internal) |
 
-Registry rules: `model_type` is `traditional_ml` or `llm`; version `runtime` is
-`sklearn` or `vllm`; `artifact_uri` is required; versions are immutable; the
-slug is derived from the name when omitted (D97–D103 in `decisions.md`).
+Registry rules: `model_type` is `traditional_ml`, `llm`, or `embedding`; version
+`runtime` is `sklearn` or `vllm`; `artifact_uri` is required; versions are
+immutable; the slug is derived from the name when omitted (D97–D103 in
+`decisions.md`).
 
 Deployment rules: `runtime` is `llama_cpp_external`; `worker_endpoint` must be
-an absolute http(s) URL; READY requires a healthy `/health` probe; deleting a
-model or version with deployments is blocked (409); the worker process is
-managed outside Sluice (D104–D113 in `decisions.md`).
+an absolute http(s) URL; `runtime_config.capabilities` may list `chat` and/or
+`embeddings` (default `chat`); READY requires a healthy `/health` probe;
+deleting a model or version with deployments is blocked (409); the worker
+process is managed outside Sluice (D104–D113, D157 in `decisions.md`).
 
 `GET /metrics` exposes control-plane, ingestion, and deployment metrics
 (see `docs/operations/metrics.md`). It is an internal endpoint and should not
@@ -48,7 +50,7 @@ be publicly exposed.
 
 Routing snapshot: `GET /v1/routing/snapshot` requires `X-Internal-Token` and
 returns every registered model/version plus only READY, supported deployments
-with validated worker endpoints. It is the router's only routing authority
+with validated worker endpoints and declared capabilities. It is the router's only routing authority
 (M10, ADR-0005); the router never queries PostgreSQL.
 
 Usage accounting: the router posts one event per inference request to

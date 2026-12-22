@@ -21,6 +21,7 @@ from app.schemas.routing import (
     SnapshotModel,
     SnapshotVersion,
 )
+from app.services.capabilities import deployment_capabilities
 from app.services.endpoint import validate_worker_endpoint
 
 SUPPORTED_RUNTIMES = frozenset({"llama_cpp_external"})
@@ -88,6 +89,7 @@ class RoutingSnapshotService:
                 continue
             try:
                 endpoint = validate_worker_endpoint(row.worker_endpoint)
+                capabilities = deployment_capabilities(row[8])
             except ValueError:
                 continue
             upstream = _upstream_alias(row[8]) or _upstream_alias(row[4])
@@ -105,6 +107,7 @@ class RoutingSnapshotService:
                     model_version=row[3],
                     runtime=row.runtime,
                     worker_endpoint=endpoint,
+                    capabilities=list(capabilities),
                     upstream_model=upstream,
                 )
             )

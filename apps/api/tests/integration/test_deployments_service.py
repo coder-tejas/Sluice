@@ -100,6 +100,26 @@ def test_create_list_filter_and_delete(container_db_url):
     run(scenario())
 
 
+def test_invalid_capabilities_are_rejected_before_insert(container_db_url):
+    _, version_id, _ = run(_seed(container_db_url))
+
+    async def scenario():
+        engine, factory = make_session_factory(container_db_url)
+        try:
+            async with factory() as session:
+                service = DeploymentService(session, RuntimeRegistry([FakeRuntime()]))
+                for capabilities in ([], ["vision"], "chat"):
+                    payload = _payload(version_id, _name("cap"))
+                    payload.runtime_config = {"capabilities": capabilities}
+                    with pytest.raises(ValueError):
+                        await service.create(payload)
+                assert await service.list(model_version_id=version_id) == []
+        finally:
+            await engine.dispose()
+
+    run(scenario())
+
+
 def test_duplicate_name_rolls_back_and_session_recovers(container_db_url):
     _, version_id, _ = run(_seed(container_db_url))
     name = _name("dup")

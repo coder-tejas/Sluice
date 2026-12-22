@@ -1,9 +1,9 @@
 # sluice-router
 
-OpenAI-compatible gateway for Sluice. It serves `/v1/models` and
-`/v1/chat/completions` (including SSE streaming) by routing to ready
-deployments from the control-plane routing snapshot. It has no database
-dependency and no static worker configuration.
+OpenAI-compatible gateway for Sluice. It serves `/v1/models`,
+`/v1/chat/completions` (including SSE streaming), and `/v1/embeddings` by
+routing to ready deployments from the control-plane routing snapshot. It has no
+database dependency and no static worker configuration.
 
 All `/v1` endpoints require `Authorization: Bearer sk-sluice-...`; keys are
 created in the control plane (`POST /v1/api-keys`).
@@ -15,6 +15,9 @@ background and replaces an immutable in-memory snapshot atomically.
 
 - A bare model id selects the highest ready version; `model@version` pins a
   version. `/v1/models` advertises both forms.
+- Deployments declare `runtime_config.capabilities` (`chat`, `embeddings`, or
+  both). Chat and embedding requests only select workers that support that
+  operation; deployments without the key are chat-only.
 - Workers for the selected version are chosen round-robin with in-flight lease
   accounting, including for the full lifetime of a streaming response.
 - Timeout, transport failure, and upstream 502/503/504 fail over to another
@@ -26,6 +29,10 @@ background and replaces an immutable in-memory snapshot atomically.
   An authoritative empty snapshot removes routes immediately.
 - When a deployment configures `upstream_model`, the router sends that alias
   upstream and rewrites the response model back to the requested public id.
+
+`/v1/embeddings` accepts an OpenAI input string or array (at most 2048 items)
+and rejects streaming with 400. Embedding usage records prompt tokens and a
+zero completion count, since llama.cpp reports prompt/total only.
 
 Unknown models return 404 `model_not_found`; unavailable models, no eligible
 worker, and stale routing return 503.

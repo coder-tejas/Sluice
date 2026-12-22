@@ -98,9 +98,12 @@ class RouterMetricsMiddleware:
 
 
 class InferenceTracker:
-    def __init__(self, metrics: "RouterMetrics", streaming: bool):
+    def __init__(
+        self, metrics: "RouterMetrics", streaming: bool, operation: str = "chat"
+    ):
         self.metrics = metrics
         self.streaming = streaming
+        self.operation = operation
         self.started = time.monotonic()
         self.finished = False
         metrics.inference_in_flight.inc()
@@ -123,9 +126,11 @@ class InferenceTracker:
         streaming = "true" if self.streaming else "false"
         duration = self.elapsed
         self.metrics.inference_requests.labels(
-            streaming=streaming, outcome=outcome
+            streaming=streaming, outcome=outcome, operation=self.operation
         ).inc()
-        self.metrics.inference_duration.labels(streaming=streaming).observe(duration)
+        self.metrics.inference_duration.labels(
+            streaming=streaming, operation=self.operation
+        ).observe(duration)
         if ttft is not None:
             self.metrics.inference_ttft.observe(ttft)
         if usage is not None:
@@ -195,14 +200,14 @@ class RouterMetrics:
 
         self.inference_requests = Counter(
             "sluice_inference_requests_total",
-            "Inference requests by streaming mode and outcome.",
-            ["streaming", "outcome"],
+            "Inference requests by streaming mode, outcome, and operation.",
+            ["streaming", "outcome", "operation"],
             registry=self.registry,
         )
         self.inference_duration = Histogram(
             "sluice_inference_request_duration_seconds",
             "Inference duration through completion (seconds).",
-            ["streaming"],
+            ["streaming", "operation"],
             buckets=LATENCY_BUCKETS,
             registry=self.registry,
         )

@@ -42,11 +42,23 @@ is [ADR-0005](../adr/ADR-0005-routing-snapshot.md).
 
 ## Workers
 
-The P0 runtime is `llama_cpp_external`: Sluice attaches to a llama.cpp server
-it does not own. Deployments record the worker endpoint; readiness requires a
-healthy `GET /health` probe from the control plane. A deployment can set
+The runtime is `llama_cpp_external`: Sluice attaches to a llama.cpp server it
+does not own. Deployments record the worker endpoint and capabilities
+(`chat`, `embeddings`, or both); readiness requires a healthy `GET /health`
+probe from the control plane. A deployment can set
 `runtime_config.upstream_model` when its llama.cpp `--alias` differs from the
-public model slug.
+public model slug. The worker must be started with `--embeddings --pooling mean`
+for embedding traffic.
+
+## Embeddings
+
+`POST /v1/embeddings` uses the same auth, snapshot, lease, retry, and accounting
+path as chat, but only selects deployments whose capabilities include
+`embeddings`. Input may be a string or an array of up to 2048 items; streaming
+is rejected. The router rewrites the response model to the requested public id
+and records prompt tokens with zero completion tokens. Real callback/runtime
+verification uses the demo Qwen worker; the technical path is validated, not
+embedding quality.
 
 ## Usage accounting
 

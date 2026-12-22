@@ -23,6 +23,8 @@ class SnapshotDeployment(BaseModel):
     model_version: str
     runtime: str
     worker_endpoint: str
+    # Operations this worker can serve: chat, embeddings, or both.
+    capabilities: list[str] = Field(default_factory=lambda: ["chat"])
     # llama.cpp worker alias, when it differs from the public model id.
     upstream_model: str | None = None
 
