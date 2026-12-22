@@ -7,7 +7,11 @@ from starlette.exceptions import HTTPException
 
 from app.api.v1.router import router as v1_router
 from app.core.config import get_settings
-from app.core.database_async import async_engine, check_async_connection
+from app.core.database_async import (
+    AsyncSessionLocal,
+    async_engine,
+    check_async_connection,
+)
 from app.core.errors import (
     http_exception_handler,
     unhandled_exception_handler,
@@ -15,6 +19,8 @@ from app.core.errors import (
 )
 from app.core.logging import configure_logging
 from app.core.middleware import RequestIDMiddleware
+from app.runtime import build_runtimes
+from app.services.deployment import DeploymentService
 
 settings = get_settings()
 
@@ -39,7 +45,22 @@ async def lifespan(app: FastAPI):
         logger.error("database_unreachable_at_startup")
         raise
     logger.info("database_connected")
+
+    app.state.runtimes = build_runtimes(settings.worker_health_timeout)
+    # A transition that was in flight when the previous process died has no
+    # adapter still working on it; fail it instead of leaving it half-started.
+    try:
+        async with AsyncSessionLocal() as session:
+            recovered = await DeploymentService(
+                session, app.state.runtimes
+            ).recover_interrupted()
+        if recovered:
+            logger.warning("deployment_transitions_recovered", count=recovered)
+    except Exception:
+        logger.exception("deployment_recovery_failed")
+
     yield
+    await app.state.runtimes.aclose()
     await async_engine.dispose()
     logger.info(
         "application_stopping"

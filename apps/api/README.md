@@ -4,8 +4,8 @@ Control-plane REST API. Owns PostgreSQL, the model registry, and API keys. The
 router is a separate process; it only calls this service for key verification.
 
 Status: implemented for the P0 slices shipped so far — health, metadata, API
-keys, and model registry. Deployments, usage accounting, and metrics are not
-built yet.
+keys, model registry, and the deployment lifecycle. Usage accounting and
+metrics are not built yet.
 
 ## Endpoints
 
@@ -22,10 +22,20 @@ built yet.
 | GET/PATCH/DELETE | `/v1/models/{slug}` | Read / update / delete a model |
 | POST/GET | `/v1/models/{slug}/versions` | Register / list versions |
 | GET/DELETE | `/v1/models/{slug}/versions/{version}` | Read / delete a version |
+| POST/GET | `/v1/deployments` | Create / list deployments |
+| GET/DELETE | `/v1/deployments/{id}` | Read / delete a deployment |
+| GET | `/v1/deployments/{id}/status` | State plus a live worker health probe |
+| POST | `/v1/deployments/{id}/start` | Attach a healthy llama.cpp worker |
+| POST | `/v1/deployments/{id}/stop` | Detach from the worker |
 
 Registry rules: `model_type` is `traditional_ml` or `llm`; version `runtime` is
 `sklearn` or `vllm`; `artifact_uri` is required; versions are immutable; the
 slug is derived from the name when omitted (D97–D103 in `decisions.md`).
+
+Deployment rules: `runtime` is `llama_cpp_external`; `worker_endpoint` must be
+an absolute http(s) URL; READY requires a healthy `/health` probe; deleting a
+model or version with deployments is blocked (409); the worker process is
+managed outside Sluice (D104–D113 in `decisions.md`).
 
 ## Run locally
 

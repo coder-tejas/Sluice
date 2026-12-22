@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.model import Model
 from app.models.model_version import ModelVersion
+from app.repositories.deployment import DeploymentRepository
 from app.repositories.model import ModelRepository, ModelVersionRepository
 from app.schemas.model import (
     ModelCreate,
@@ -45,6 +46,21 @@ class DuplicateModelError(Exception):
         self.slug = slug
 
 
+class ModelInUseError(Exception):
+    def __init__(self, slug: str):
+        super().__init__(f"model has deployments and cannot be deleted: {slug}")
+        self.slug = slug
+
+
+class VersionInUseError(Exception):
+    def __init__(self, slug: str, version: str):
+        super().__init__(
+            f"model version has deployments and cannot be deleted: {slug}@{version}"
+        )
+        self.slug = slug
+        self.version = version
+
+
 class DuplicateVersionError(Exception):
     def __init__(self, slug: str, version: str):
         super().__init__(f"model version already exists: {slug}@{version}")
@@ -62,6 +78,7 @@ class RegistryService:
         self.session = session
         self.models = ModelRepository(session)
         self.versions = ModelVersionRepository(session)
+        self.deployments = DeploymentRepository(session)
 
     @staticmethod
     def _validate_model(name: str, model_type: str, slug: str | None = None) -> None:
@@ -130,7 +147,15 @@ class RegistryService:
 
     async def delete_model(self, slug: str) -> None:
         entry = await self._get_model(slug)
-        await self.models.delete(entry)
+        if await self.deployments.exists_for_model(entry.id):
+            raise ModelInUseError(slug)
+        try:
+            await self.models.delete(entry)
+        except IntegrityError:
+            # The database RESTRICT constraint won a race against the check;
+            # the transaction is still atomic and the model survives.
+            await self.session.rollback()
+            raise ModelInUseError(slug)
 
     async def create_version(
         self, slug: str, data: ModelVersionCreate
@@ -173,4 +198,10 @@ class RegistryService:
 
     async def delete_version(self, slug: str, version: str) -> None:
         entry = await self._get_version(slug, version)
-        await self.versions.delete(entry)
+        if await self.deployments.exists_for_version(entry.id):
+            raise VersionInUseError(slug, version)
+        try:
+            await self.versions.delete(entry)
+        except IntegrityError:
+            await self.session.rollback()
+            raise VersionInUseError(slug, version)

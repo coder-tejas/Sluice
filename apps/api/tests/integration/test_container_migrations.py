@@ -33,6 +33,7 @@ def test_migration_cycle_from_scratch():
             assert "system_metadata" in tables
             assert "models" in tables
             assert "model_versions" in tables
+            assert "deployments" in tables
             with engine.connect() as conn:
                 assert conn.execute(
                     text("SELECT version_num FROM alembic_version")
@@ -43,9 +44,12 @@ def test_migration_cycle_from_scratch():
             assert "system_metadata" not in tables
             assert "models" not in tables
             assert "model_versions" not in tables
+            assert "deployments" not in tables
 
             command.upgrade(cfg, "head")
-            assert "models" in inspect(engine).get_table_names()
+            tables = inspect(engine).get_table_names()
+            assert "models" in tables
+            assert "deployments" in tables
         finally:
             if prev is None:
                 os.environ.pop("SLUICE_DATABASE_URL", None)

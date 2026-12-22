@@ -15,8 +15,10 @@ from app.schemas.model import (
 from app.services.registry import (
     DuplicateModelError,
     DuplicateVersionError,
+    ModelInUseError,
     ModelNotFoundError,
     RegistryService,
+    VersionInUseError,
     VersionNotFoundError,
 )
 
@@ -89,6 +91,8 @@ async def delete_model(slug: str, db: DbSession):
         await RegistryService(db).delete_model(slug)
     except ModelNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
+    except ModelInUseError as e:
+        raise HTTPException(status_code=409, detail=str(e))
 
 
 @router.post(
@@ -149,3 +153,5 @@ async def delete_model_version(slug: str, version: str, db: DbSession):
         await RegistryService(db).delete_version(slug, version)
     except (ModelNotFoundError, VersionNotFoundError) as e:
         raise HTTPException(status_code=404, detail=str(e))
+    except VersionInUseError as e:
+        raise HTTPException(status_code=409, detail=str(e))

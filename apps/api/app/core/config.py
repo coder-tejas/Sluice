@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     log_level:str = "INFO"
     api_version:str = "v1"
     database_url:PostgresDsn
+    worker_health_timeout:float = 5.0
 
 @lru_cache
 def get_settings() -> Settings:

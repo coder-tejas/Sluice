@@ -120,9 +120,9 @@ Last updated: 2026-12-22.
 - **D32. `artifact_uri` is NOT NULL.** Registering a version requires a
   location. Consequence: upload-before-register is assumed. Status:
   Implemented; revisit if "registered but not uploaded" becomes a real state.
-- **D33. Deployments are a separate future table**, not part of the registry
-  slice. ADR-0002 names it, but it was explicitly out of M3 scope.
-  Status: Deferred.
+- **D33. Deployments are a separate table**, not part of the registry slice.
+  ADR-0002 names it, and M7 now implements it (`deployments`).
+  Status: Implemented.
 - **D34. MySQL/SQLite are not supported.** JSONB, `psycopg`, and the test setup
   assume PostgreSQL. Status: Accepted.
 - **D35. Schema evolution is additive.** Applied migrations are never edited or
@@ -335,22 +335,71 @@ Last updated: 2026-12-22.
   Missing resources are 404, duplicates 409, validation 422. Status:
   Implemented.
 
-## 15. Deferred and open decisions
+## 15. Deployment lifecycle (M7)
+
+- **D104. A deployment targets exactly one immutable model version.**
+  `deployments.model_version_id` is a `RESTRICT` foreign key, so a deployed
+  version (and, through the registry cascade, its model) cannot be deleted.
+  Status: Implemented; O4 resolved.
+- **D105. Intent and observation are separate columns.** `desired_state` is
+  `ready` or `stopped`; `observed_state` is `pending`, `starting`, `ready`,
+  `stopping`, `stopped`, or `failed`. Both are `CHECK`-constrained in
+  PostgreSQL. A deleted deployment leaves no routing record; `RESTRICT` is
+  the only cross-domain constraint. Status: Implemented.
+- **D106. Transitions are** `pending|stopped|failed → starting → ready|failed`,
+  `ready → stopping → stopped|failed`, and `starting → failed` on a crash.
+  Everything else is a 409. `starting`/`stopping` are committed before the
+  worker call, so a control-plane restart can fail them instead of leaving a
+  half-finished transition; startup recovery does exactly that. Status:
+  Implemented.
+- **D107. Transitions are serialized with `SELECT ... FOR UPDATE`** on the
+  deployment row. Concurrent starts observe `starting` and return 202 without
+  starting a second probe; concurrent stops observe `stopping` and do the
+  same. No check-then-write race can produce an invalid state. Status:
+  Implemented.
+- **D108. READY is only ever reported after the runtime adapter reports the
+  worker healthy.** Repeated start on a READY deployment re-probes; a live
+  status request also probes and reconciles a READY deployment to FAILED when
+  the worker is down. Plain reads return the last observed state plus
+  `last_health_check_at`. Status: Implemented.
+- **D109. The P0 runtime is `llama_cpp_external`: Sluice does not own the
+  worker process.** Start verifies `/health` (200 ready, 503 loading) and
+  attaches the endpoint; stop detaches Sluice's association without killing
+  the process. The adapter declares `manages_processes = False`; no Docker
+  socket or arbitrary command execution is exposed. A process-managing adapter
+  can implement the same interface and declare `True` later. Status:
+  Implemented for external workers; process control deferred.
+- **D110. Worker endpoints must be absolute `http(s)` URLs** with no
+  credentials, query, or fragment, and at most 512 characters. Validation is
+  service-level so every caller shares it. Status: Implemented.
+- **D111. Deployment names are unique.** A duplicate is 409, including the
+  race won by the unique index rather than the pre-check. Status: Implemented.
+- **D112. Deletion requires a non-active deployment** (`pending`, `stopped`,
+  or `failed`). READY, STARTING, and STOPPING return 409 so operators stop
+  first; failed deployments are deletable because no worker is trusted to be
+  serving. Status: Implemented.
+- **D113. Deployment API surface** lives under `/v1/deployments`: create,
+  list (paginated, filter by version and observed state), read, status, start,
+  stop, delete. Lifecycle calls return 200 with the deployment, 202 while a
+  request is already in progress, 502 when the worker does not become healthy,
+  and 409 for invalid transitions. Status: Implemented.
+
+## 16. Deferred and open decisions
 
 | # | Question | Current stance | Needed before |
 |---|---|---|---|
 | O1 | UUID vs integer public IDs | Integer PKs; no public UUID | Any external API that exposes IDs |
 | O2 | DB CHECK constraints vs service validation for `model_type` / `runtime` | Service validation implemented; DB stays plain strings | Adding a DB-level guard if drift appears |
 | O3 | Can a version be registered before its artifact exists? | Resolved: `artifact_uri` required and non-blank | Upload workflows may revisit |
-| O4 | Does deleting a model with deployments cascade or get blocked? | Blocked is the intent; no deployment table yet, so M6 cascades | M7 deployments |
-| O5 | One model per router vs registry-driven routing | Static env config | Registry API + router integration |
+| O4 | Does deleting a model with deployments cascade or get blocked? | Resolved: deletion is blocked by service check and FK RESTRICT (409) | — |
+| O5 | One model per router vs registry-driven routing | Static env config; deployments now record ready workers | M10 router integration |
 | O6 | `llama.cpp` image tag pinning | `:server` moves; pin during spike | Committing the llama image |
 | O7 | CPU throughput / demo model final choice | Qwen2.5-0.5B Q4_K_M proposed | M4a spike |
 | O8 | Retry/backpressure policy | Not in M4a | P1 router work |
 | O9 | Streaming cancellation semantics | Generator `finally` closes upstream; no explicit cancel endpoint | P2 cancellation work |
 | O10 | Cost rates per model | Not modeled | Usage/billing |
 
-## 16. Commit trail (context for the log)
+## 17. Commit trail (context for the log)
 
 - `49d8657` monorepo scaffold.
 - `8aa5d1b`–`7963017` API foundation: config, sync/async DB, sessions,
@@ -360,3 +409,5 @@ Last updated: 2026-12-22.
   generation verified on CPU.
 - API keys + router auth implemented; API suite 48 passing.
 - M6 registry CRUD implemented; API suite 65 passing, router 11 passing.
+- M7 deployment lifecycle implemented; API suite 113 passing, real llama.cpp
+  worker start/stop/health-failure verified.

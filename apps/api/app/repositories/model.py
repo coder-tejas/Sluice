@@ -77,6 +77,9 @@ class ModelVersionRepository:
         await self.session.refresh(entry)
         return entry
 
+    async def get_by_id(self, version_id: int) -> ModelVersion | None:
+        return await self.session.get(ModelVersion, version_id)
+
     async def get(self, model_id: int, version: str) -> ModelVersion | None:
         result = await self.session.execute(
             select(ModelVersion).where(

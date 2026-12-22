@@ -10,9 +10,11 @@ Implemented surfaces:
 - **API keys** — create, list, and soft-revoke keys; verify a key for the
   router (`POST /v1/auth/verify`).
 - **Model registry** — models and immutable versions, documented below.
+- **Deployments** — attach a registered version to a llama.cpp worker and
+  manage its lifecycle, documented below.
 - **Metadata** — internal key/value CRUD, kept as a layering proof (D48).
 
-Deployments, usage, and metrics endpoints are planned (see `ROADMAP.md`).
+Usage and metrics endpoints are planned (see `ROADMAP.md`).
 
 ## Model registry
 
@@ -52,3 +54,46 @@ Validation: `model_type` ∈ {`traditional_ml`, `llm`}, `runtime` ∈ {`sklearn`
 `vllm`}, `artifact_uri` required (≤2048 chars), version ≤64 chars matching
 `[A-Za-z0-9][A-Za-z0-9._-]*`. Versions are immutable; register a new one to
 change an artifact.
+
+## Deployments
+
+| Method | Path | Notes |
+|---|---|---|
+| POST | `/v1/deployments` | 201; unique `name`, version must exist, endpoint must be http(s) |
+| GET | `/v1/deployments` | `limit`, `offset`, `model_version_id`, `observed_state` filters |
+| GET | `/v1/deployments/{id}` | Persisted state (last observation) |
+| GET | `/v1/deployments/{id}/status` | Live worker probe; reconciles READY→FAILED if the worker is down |
+| POST | `/v1/deployments/{id}/start` | 200 ready, 202 already starting, 502 worker unhealthy, 409 invalid |
+| POST | `/v1/deployments/{id}/stop` | 200 stopped, 202 already stopping, 409 invalid |
+| DELETE | `/v1/deployments/{id}` | 204; blocked while ready/starting/stopping |
+
+Create body:
+
+```json
+{
+  "name": "fraud-prod",
+  "model_version_id": 7,
+  "runtime": "llama_cpp_external",
+  "worker_endpoint": "http://llama-server:8080",
+  "runtime_config": {}
+}
+```
+
+Lifecycle:
+
+- `desired_state` is operator intent (`ready` or `stopped`); `observed_state`
+  is what Sluice verified (`pending`, `starting`, `ready`, `stopping`,
+  `stopped`, `failed`).
+- READY is reported only after `GET {worker_endpoint}/health` returns 200.
+  A 503 (model still loading), timeout, or connection failure produces
+  `failed` with a `failure_reason`.
+- Repeated start/stop calls are idempotent; concurrent lifecycle calls return
+  202 while one is in progress.
+- The P0 runtime is `llama_cpp_external`: Sluice does **not** start or kill the
+  worker process. Start attaches to an already-running, healthy worker and
+  stop detaches Sluice's association. Deploying a model version does not yet
+  route production traffic to it; router-side selection arrives with M10.
+
+Referential integrity: deleting a model or version referenced by any
+deployment returns 409. The database also enforces this with a `RESTRICT`
+foreign key, so the model→version cascade cannot remove a deployed version.

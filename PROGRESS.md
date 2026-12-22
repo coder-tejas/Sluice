@@ -7,63 +7,76 @@ Last updated: 2026-12-22
 
 ---
 
-## Checkpoint: M6 complete (2026-12-22)
+## Checkpoint: M7 complete (2026-12-22)
 
 ### Verified
 
-| Suite | Command (from `apps/api` / repo root) | Result |
+| Suite | Command | Result |
 |---|---|---|
-| API | `apps/api` → `../../.venv/bin/python -m pytest tests -q` | 65 passed |
+| API | `apps/api` → `../../.venv/bin/python -m pytest tests -q` | 113 passed |
 | Router | repo root → `.venv/bin/python -m pytest apps/router/tests -q` | 11 passed |
-| Live HTTP | uvicorn on `127.0.0.1:8010`, registry create → version → duplicate 409 → delete 204 → get 404 | as expected |
+| Migrations | `alembic upgrade head`, `alembic downgrade base`, re-upgrade (Testcontainers) | pass |
+| Schema drift | `alembic check` | no new operations |
+| Live worker | real `llama-server` container on `:8080`; deployment start → READY, health probe 200 | pass |
+| Worker failure | stop `llama-server`; status → `worker_healthy=false`; start → 502 and persisted `failed` | pass |
 
 API tests require PostgreSQL at `SLUICE_DATABASE_URL`
 (`postgresql://Sluice:Sluice@localhost:5432/Sluice`, the `postgres` compose
-service). Run pytest from `apps/api` so the relative `alembic.ini` resolves for
-the Testcontainers migration tests.
+service). Run pytest from `apps/api` so the relative `alembic.ini` resolves.
 
 ### Completed this session
 
-- **M6 — Registry CRUD.** Models and immutable versions over the M4 schema:
-  - `POST/GET /v1/models`, `GET/PATCH/DELETE /v1/models/{slug}`
-  - `POST/GET /v1/models/{slug}/versions`,
-    `GET/DELETE /v1/models/{slug}/versions/{version}`
-  - Slug derived from name or supplied explicitly and immutable afterwards.
-  - Service-level validation of `model_type` (`traditional_ml|llm`) and
-    `runtime` (`sklearn|vllm`), required non-blank `artifact_uri`.
-  - Duplicate slug/version → 409, missing → 404, validation → 422.
-  - Decisions D97–D103; O2 and O3 resolved, O4 deferred to M7.
-  - Unit tests (mocked repositories) plus HTTP integration tests over real
-    PostgreSQL; API docs and `apps/api/README.md` refreshed.
-- **Milestone tracking.** Added `ROADMAP.md` (P0 M1–M11) and this log, derived
-  from `decisions.md` and the actual repository state.
+- **M7 — deployment lifecycle.**
+  - New `deployments` table (migration `911f0a6f947f`): unique name,
+    `model_version_id` FK `ON DELETE RESTRICT`, runtime, desired/observed
+    state with CHECK constraints, worker endpoint, JSONB runtime config,
+    failure reason, health timestamp, created/updated timestamps, indexes.
+  - Lifecycle: `pending|stopped|failed → starting → ready|failed`,
+    `ready → stopping → stopped|failed`; invalid transitions are 409.
+    Row locks serialize concurrent starts/stops; `starting`/`stopping` are
+    committed before worker calls and failed on control-plane restart.
+  - READY only after `GET {worker_endpoint}/health` returns 200 (503 =
+    loading → failed). `GET /status` probes live and reconciles a READY
+    deployment to FAILED when its worker is gone.
+  - API: create/list (paginated + filters)/read/status/start/stop/delete
+    under `/v1/deployments`; 202 for in-progress lifecycle, 502 for unhealthy
+    worker.
+  - Runtime abstraction: `RuntimeAdapter` protocol plus
+    `LlamaCppExternalRuntime` (`manages_processes = False`). No Docker socket
+    or command execution is exposed. Start attaches to a healthy worker; stop
+    detaches Sluice's association without killing the external process.
+  - **O4 resolved:** deleting a model or version referenced by any deployment
+    is 409, backed by a `RESTRICT` foreign key; the model→version cascade can
+    no longer remove a deployed version, including under concurrent
+    deployment creation and model deletion.
+  - Decisions D104–D113; roadmap, architecture, and API docs updated.
+- Tests added: 25 deployment service unit, 7 runtime adapter unit, 11
+  deployment service integration (real PostgreSQL, including concurrency and
+  O4), 5 deployment HTTP integration; migration-cycle test covers the new
+  table.
 
 ### Earlier milestones (carried in)
 
-- **M5 — API keys + router auth.** Hashed keys, create/list/revoke, internal
-  verify; router bearer enforcement with TTL cache and 503/401 split (D91–D96).
-- **M4a — Data plane.** Router models/chat-completions/SSE relay, llama.cpp
-  compose stack (D50–D71).
-- **M4 — Registry schema.** `models` + `model_versions` with constraints.
+- M6 registry CRUD (`d036bec`), M5 API keys + router auth (`5895e8a`),
+  M4a data plane, M4 registry schema.
 
-### Not started
+### Remaining limitations
 
-- M7 deployments, M8 token accounting, M9 Prometheus metrics,
-  M10 registry-driven routing, M11 CI enforcement.
-
-### Notes / follow-ups
-
-- Deleting a model cascades versions today; M7 must block deletion when a
-  deployment references a version (O4).
-- `digest.txt` at the repo root is an untracked generated snapshot; it was not
-  committed.
-- Changes from this session are committed locally and not pushed.
+- Deployments do not yet change router routing; the data plane still serves
+  the static `SLUICE_MODEL_ID` until M10. Start/stop govern the association
+  record and health state, not live traffic.
+- The P0 runtime cannot launch or terminate workers; a process-managing
+  adapter is deferred and must declare `manages_processes = True` when added.
+- No background health poller: a READY deployment is reconciled when
+  `/status` is read, on start, or at restart recovery.
+- `worker_endpoint` is operator-supplied; the control plane does not restrict
+  private-network destinations (trusted-operator assumption).
 
 ### Next step
 
-Implement M7: a `deployments` table and start/stop/status/delete lifecycle for
-a model version, with the control plane delegating worker startup and the
-router still serving the static P0 model until M10.
+M8 — token accounting: capture prompt/completion/total usage per request in
+the router (or control plane) tied to key, model, deployment, and time, plus a
+usage read API.
 
 ---
 
@@ -76,4 +89,12 @@ uv sync --all-packages --all-extras
 (cd apps/api && ../../.venv/bin/python -m alembic upgrade head)
 (cd apps/api && ../../.venv/bin/python -m pytest tests -q)
 .venv/bin/python -m pytest apps/router/tests -q
+```
+
+Real-worker lifecycle check:
+
+```bash
+docker compose up -d llama-server   # wait for /health 200
+# start the API, create a model + version + deployment, POST .../start,
+# then GET .../status; stop llama-server and POST .../start again for 502.
 ```
