@@ -13,12 +13,14 @@ class OpenAIError(Exception):
         type_: str = "invalid_request_error",
         param: str | None = None,
         code: str | None = None,
+        headers: dict[str, str] | None = None,
     ):
         self.status_code = status_code
         self.message = message
         self.type = type_
         self.param = param
         self.code = code
+        self.headers = headers
 
 
 def error_response(
@@ -27,6 +29,7 @@ def error_response(
     type_: str = "invalid_request_error",
     param: str | None = None,
     code: str | None = None,
+    headers: dict[str, str] | None = None,
 ) -> JSONResponse:
     return JSONResponse(
         status_code=status_code,
@@ -38,11 +41,14 @@ def error_response(
                 "code": code,
             }
         },
+        headers=headers,
     )
 
 
 async def openai_error_handler(_request, exc: OpenAIError) -> JSONResponse:
-    return error_response(exc.status_code, exc.message, exc.type, exc.param, exc.code)
+    return error_response(
+        exc.status_code, exc.message, exc.type, exc.param, exc.code, exc.headers
+    )
 
 
 async def http_error_handler(_request, exc: HTTPException) -> JSONResponse:

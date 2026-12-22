@@ -5,18 +5,25 @@ import httpx
 import pytest
 from openai import AsyncOpenAI, NotFoundError
 
+from sluice_router.auth import KeyInfo, StaticVerifier
 from sluice_router.main import create_app
+
+TEST_KEY = "sk-sluice-testkey"
+TEST_KEY_INFO = KeyInfo(key_id=1, key_prefix="sk-sluice-test")
 
 
 @asynccontextmanager
-async def _client(stub_app):
-    router = create_app(httpx.ASGITransport(app=stub_app))
+async def _client(stub_app, verifier=None):
+    router = create_app(
+        httpx.ASGITransport(app=stub_app),
+        verifier=verifier or StaticVerifier({TEST_KEY: TEST_KEY_INFO}),
+    )
     async with router.router.lifespan_context(router):
         http = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=router), base_url="http://router"
         )
         client = AsyncOpenAI(
-            base_url="http://router/v1", api_key="test", http_client=http
+            base_url="http://router/v1", api_key=TEST_KEY, http_client=http
         )
         try:
             yield client
@@ -81,7 +88,10 @@ def test_unknown_model_is_404(stub_app):
 
 def test_malformed_body_is_openai_400(stub_app):
     async def _test():
-        router = create_app(httpx.ASGITransport(app=stub_app))
+        router = create_app(
+            httpx.ASGITransport(app=stub_app),
+            verifier=StaticVerifier({TEST_KEY: TEST_KEY_INFO}),
+        )
         async with (
             router.router.lifespan_context(router),
             httpx.AsyncClient(
@@ -91,7 +101,10 @@ def test_malformed_body_is_openai_400(stub_app):
             resp = await http.post(
                 "/v1/chat/completions",
                 content=b"{not json",
-                headers={"content-type": "application/json"},
+                headers={
+                    "content-type": "application/json",
+                    "authorization": f"Bearer {TEST_KEY}",
+                },
             )
         assert resp.status_code == 400
         assert set(resp.json()["error"]) == {"message", "type", "param", "code"}
@@ -101,7 +114,10 @@ def test_malformed_body_is_openai_400(stub_app):
 
 def test_unknown_route_uses_openai_envelope(stub_app):
     async def _test():
-        router = create_app(httpx.ASGITransport(app=stub_app))
+        router = create_app(
+            httpx.ASGITransport(app=stub_app),
+            verifier=StaticVerifier({TEST_KEY: TEST_KEY_INFO}),
+        )
         async with (
             router.router.lifespan_context(router),
             httpx.AsyncClient(

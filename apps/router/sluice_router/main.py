@@ -1,12 +1,19 @@
 from contextlib import asynccontextmanager
 from time import time
+from typing import Annotated
 
 import httpx
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Header, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import StreamingResponse
 from starlette.exceptions import HTTPException
 
+from sluice_router.auth import (
+    AuthUnavailableError,
+    ControlPlaneVerifier,
+    KeyInfo,
+    KeyVerifier,
+)
 from sluice_router.config import get_settings
 from sluice_router.errors import (
     OpenAIError,
@@ -16,8 +23,50 @@ from sluice_router.errors import (
     validation_error_handler,
 )
 
+AUTH_HEADERS = {"WWW-Authenticate": "Bearer"}
 
-def create_app(upstream_transport: httpx.AsyncBaseTransport | None = None) -> FastAPI:
+
+def unauthorized(message: str) -> OpenAIError:
+    return OpenAIError(
+        401,
+        message,
+        type_="authentication_error",
+        code="invalid_api_key",
+        headers=AUTH_HEADERS,
+    )
+
+
+async def require_key(
+    request: Request,
+    authorization: str | None = Header(default=None),
+) -> KeyInfo:
+    scheme, _, token = (authorization or "").partition(" ")
+    if scheme.lower() != "bearer" or not token.strip():
+        raise unauthorized("You must provide an API key in the Authorization header.")
+    key = token.strip()
+
+    verifier: KeyVerifier = request.app.state.verifier
+    try:
+        info = await verifier.verify(key)
+    except AuthUnavailableError:
+        raise OpenAIError(
+            503,
+            "Authorization service is unavailable.",
+            type_="server_error",
+            code="auth_service_unavailable",
+        )
+    if info is None:
+        raise unauthorized("Incorrect API key provided.")
+
+    request.state.key_id = info.key_id
+    request.state.key_prefix = info.key_prefix
+    return info
+
+
+def create_app(
+    upstream_transport: httpx.AsyncBaseTransport | None = None,
+    verifier: KeyVerifier | None = None,
+) -> FastAPI:
     settings = get_settings()
 
     @asynccontextmanager
@@ -27,9 +76,15 @@ def create_app(upstream_transport: httpx.AsyncBaseTransport | None = None) -> Fa
             timeout=httpx.Timeout(settings.upstream_timeout, connect=10.0),
             transport=upstream_transport,
         )
+        app.state.verifier = verifier or ControlPlaneVerifier(
+            base_url=settings.control_plane_url,
+            ttl=settings.auth_cache_ttl,
+            timeout=settings.auth_timeout,
+        )
         app.state.model_created = int(time())
         yield
         await app.state.http.aclose()
+        await app.state.verifier.aclose()
 
     app = FastAPI(title="Sluice Router", version="0.1.0", lifespan=lifespan)
     app.add_exception_handler(OpenAIError, openai_error_handler)
@@ -41,7 +96,7 @@ def create_app(upstream_transport: httpx.AsyncBaseTransport | None = None) -> Fa
         return {"status": "ok"}
 
     @app.get("/v1/models")
-    async def list_models():
+    async def list_models(info: Annotated[KeyInfo, Depends(require_key)]):
         return {
             "object": "list",
             "data": [
@@ -55,7 +110,9 @@ def create_app(upstream_transport: httpx.AsyncBaseTransport | None = None) -> Fa
         }
 
     @app.post("/v1/chat/completions")
-    async def chat_completions(request: Request):
+    async def chat_completions(
+        request: Request, info: Annotated[KeyInfo, Depends(require_key)]
+    ):
         try:
             body = await request.json()
         except ValueError:

@@ -10,6 +10,9 @@ class Settings(BaseSettings):
     model_id: str = "qwen2.5-0.5b-instruct"
     # CPU generation is slow; a 256-token completion can take ~10s.
     upstream_timeout: float = 300.0
+    control_plane_url: str = "http://api:8000"
+    auth_cache_ttl: float = 30.0
+    auth_timeout: float = 2.0
 
 
 @lru_cache

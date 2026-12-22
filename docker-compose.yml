@@ -41,6 +41,8 @@ services:
       SLUICE_WORKER_URL: http://llama-server:8080
       SLUICE_MODEL_ID: qwen2.5-0.5b-instruct
       SLUICE_UPSTREAM_TIMEOUT: "300"
+      SLUICE_CONTROL_PLANE_URL: http://api:8000
+      SLUICE_AUTH_CACHE_TTL: "30"
     ports:
       - "8001:8001"
     depends_on:
