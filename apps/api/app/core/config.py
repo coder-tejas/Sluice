@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     api_version: str = "v1"
     database_url: PostgresDsn
     worker_health_timeout: float = 5.0
+    runtime_start_timeout: float = 600.0
     # Shared secret for router -> control-plane usage ingestion. Empty
     # disables the ingestion endpoint.
     internal_token: str = ""

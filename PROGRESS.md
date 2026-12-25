@@ -3,7 +3,114 @@
 Session log of verified state. Update before ending any implementation
 session; never mark work done without a passing test run or live check.
 
-Last updated: 2026-12-22
+Last updated: 2026-12-25
+
+
+---
+
+## Checkpoint: M15 complete — managed workers and uploaded artifacts (2026-12-25)
+
+### Verified
+
+| Check | Command | Result |
+|---|---|---|
+| API tests | `cd apps/api && pytest tests -q` | 177 passed |
+| Router tests | `pytest apps/router/tests -q` | 82 passed |
+| Worker tests | `cd apps/inference-worker && pytest tests/unit -q` | 9 passed |
+| Lint | `ruff check apps/api apps/router apps/inference-worker` | clean |
+| Format | `ruff format --check apps/api apps/router apps/inference-worker` | clean |
+| Worker image build | `docker compose build llama-worker` | passed |
+| Live managed inference | uploaded 469 MiB GGUF through artifact API, started deployment 264 | non-streaming and SSE 200 through router |
+| Live stop | `POST /v1/deployments/264/stop` | worker returned 503 idle; cache retained with release path |
+
+### Completed
+
+- `llama_cpp_managed` and `vllm` runtime adapters in the control plane, with
+  streaming/batch capability flags, config schemas, allowlisted validation, and
+  long-running start timeouts separate from health-probe timeouts.
+- New FastAPI worker agent at `apps/inference-worker/src/sluice_worker`:
+  authenticated `/internal/start` and `/internal/stop`, `/health`, `/v1/*`
+  proxy with streaming, one-active-deployment supervision, process-group stop,
+  bounded log tails, and startup timeouts.
+- Lease-aware artifact cache: artifact+manifest-digest keys, per-key download
+  deduplication, SHA-256 and size verification per file, path traversal and
+  symlink rejection, interrupted temp cleanup, capacity/headroom checks, and
+  lease-protected LRU eviction.
+- Internal authenticated `/v1/artifacts/{id}/worker-download` manifest with
+  private-endpoint S3 presigned URLs; browser downloads remain public-facing.
+- Control-plane deployment enrichment: managed runtimes require a ready
+  artifact and send deployment id, artifact id/format/manifest, model name/task,
+  and validated runtime config on start.
+- Routing supports `llama_cpp_managed` and `vllm` deployments alongside
+  external workers; router capability checks still enforce chat/embeddings.
+- Compose adds `llama-worker` on port 8090 with a persistent `modelcache` volume;
+  API and worker share the internal token and SeaweedFS internal endpoint.
+- Added `sluice_runtime_starts_total` and
+  `sluice_runtime_start_duration_seconds{outcome}` metrics.
+- Real uploaded-artifact proof: artifact 172 (uploaded-qwen.gguf) was
+  materialized into the worker cache, served chat content
+  "uploaded model works", and streamed SSE deltas through the router.
+- Decisions D187–D193 and ADR-0010 document the boundaries and cache contract.
+
+### Known limitations
+
+- vLLM is contract-tested (allowlisted argv, config rejection, honest
+  missing-binary failure) but not live-verified: this host has no CUDA GPU and
+  no vLLM binary. The standard worker image includes llama.cpp only.
+- One managed deployment may be active per worker endpoint; additional
+  deployments need additional worker agents or endpoints.
+- The worker cache is local to one agent; shared/distributed weight caching is
+  not implemented.
+- The local Compose SAML/local store still requires S3-compatible storage for
+  worker downloads; local `file://` storage is only for single-host tests.
+- Live E2E left test model/version/deployment 264 stopped registered; test API
+  key and artifact 172 remain in the local development database.
+
+---
+---
+
+## Checkpoint: M14.5 dashboard complete (2026-12-23)
+
+### Verified
+
+| Check | Command | Result |
+|---|---|---|
+| Dashboard lint | `pnpm --filter @sluice/dashboard lint` | clean |
+| Dashboard types | `pnpm --filter @sluice/dashboard typecheck` | clean |
+| Unit/component | `pnpm --filter @sluice/dashboard test` | 17 passed |
+| Production build | `pnpm --filter @sluice/dashboard build` | passed |
+| Real browser E2E | `pnpm --filter @sluice/dashboard test:e2e` | 9 passed |
+| Desktop Lighthouse | production server | Performance 90, A11y 100, Best practices 100 |
+| Mobile Lighthouse | throttled | Performance 69, A11y 100, Best practices 96 |
+| Container | `docker build -f apps/dashboard/Dockerfile .` | passed |
+| Compose | `docker compose config -q` | valid |
+
+Real E2E workflows: overview from live control plane, model registration,
+browser artifact hash + presigned upload + verification, streaming inference,
+stream cancellation, API key create/revoke, command palette, mobile navigation,
+and deterministic deployment lifecycle state transitions.
+
+### Completed
+
+- Next.js 15 App Router console at `apps/dashboard`; strict TypeScript,
+  Tailwind, Radix/shadcn-style primitives, TanStack Query/Table, React Hook Form,
+  Zod, Zustand, Recharts, Monaco, and SSE.
+- Server-only control-plane/router/Prometheus proxies; routing snapshot target
+  discovery; OpenAPI-generated TypeScript contracts.
+- Overview, model registry with versions, direct artifact upload/download,
+  deployments, workers, streaming playground, analytics, metrics, API keys,
+  settings, and dashboard handbook.
+- Planned RAG, agents, fine-tuning, evaluations, logs, and traces pages document
+  required backend contracts without simulated behavior.
+- Dockerfile, Compose service, Makefile targets, GitHub Actions dashboard CI,
+  responsive screenshots, accessibility pass, and measured performance.
+
+### Known limitations
+
+- No dashboard authentication/RBAC; trusted-operator surface.
+- Worker hardware, alert-query, log-query, and trace-query APIs do not exist.
+- Mobile Lighthouse performance is 69 under throttling; desktop is 90.
+- AWS S3 artifact behavior remains unverified as noted in M14.
 
 ---
 

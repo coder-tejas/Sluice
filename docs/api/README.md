@@ -13,7 +13,9 @@ Implemented surfaces:
 - **Deployments** — attach a registered version to a llama.cpp worker and
   manage its lifecycle, documented below.
 - **Metadata** — internal key/value CRUD, kept as a layering proof (D48).
-- **Runtimes** — `GET /v1/runtimes` capability catalogue.
+- **Runtimes** — `GET /v1/runtimes` capability catalogue, including
+  `llama_cpp_external`, `llama_cpp_managed`, and `vllm`, streaming/batch flags,
+  and runtime config schemas.
 - **Artifacts** — presigned upload sessions, verification, download
   authorization, listing, deletion.
 - **Usage and metrics** — usage ingestion/query and Prometheus exposition.
@@ -71,6 +73,7 @@ extensible and `task` defaults from `model_type`.
 | GET | `/v1/artifacts` | `limit`, `offset`, `status`, `kind`, `artifact_format` |
 | GET | `/v1/artifacts/{id}` | Metadata and manifest |
 | GET | `/v1/artifacts/{id}/download` | Short-lived signed URLs; no permanent URL |
+| GET | `/v1/artifacts/{id}/worker-download` | Internal-auth manifest with private-endpoint signed URLs for managed workers |
 | DELETE | `/v1/artifacts/{id}` | 204; 409 if referenced by a version |
 
 Single-file create body:

@@ -157,6 +157,19 @@ class ApiMetrics:
             ["runtime"],
             registry=r,
         )
+        self.runtime_starts = Counter(
+            "sluice_runtime_starts_total",
+            "Managed runtime start attempts by runtime and outcome.",
+            ["runtime", "outcome"],
+            registry=r,
+        )
+        self.runtime_start_duration = Histogram(
+            "sluice_runtime_start_duration_seconds",
+            "Managed runtime startup including artifact materialization and model load.",
+            ["runtime", "outcome"],
+            buckets=LATENCY_BUCKETS + (120.0, 300.0, 600.0, 1200.0),
+            registry=r,
+        )
 
         self.artifact_upload_attempts = Counter(
             "sluice_artifact_upload_attempts_total",

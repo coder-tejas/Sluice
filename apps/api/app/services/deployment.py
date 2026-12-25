@@ -18,6 +18,7 @@ from app.core.metrics import ApiMetrics
 from app.models.artifact import Artifact
 from app.models.deployment import Deployment
 from app.models.model import Model
+from app.models.model_version import ModelVersion
 from app.repositories.deployment import DeploymentRepository
 from app.repositories.model import ModelVersionRepository
 from app.runtime import RuntimeAdapter, RuntimeRegistry, UnknownRuntimeError
@@ -147,6 +148,7 @@ class DeploymentService:
         if model is None:
             raise DeploymentVersionNotFoundError(data.model_version_id)
 
+        artifact = None
         if version.artifact_id is not None:
             artifact = await self.session.get(Artifact, version.artifact_id)
             if artifact is None or artifact.status != "ready":
@@ -155,6 +157,15 @@ class DeploymentService:
                 raise ValueError(
                     f"runtime {adapter.name} does not support bundle artifacts"
                 )
+        if adapter.manages_processes and artifact is None:
+            raise ValueError(
+                f"runtime {adapter.name} requires a model version with a ready artifact"
+            )
+        adapter.validate_config(
+            data.runtime_config,
+            task=model.task,
+            artifact_format=version.artifact_format,
+        )
 
         runtime_capabilities = adapter.capabilities
         if not runtime_capabilities.supports(
@@ -288,9 +299,8 @@ class DeploymentService:
         entry.failure_reason = None
         await self.repo.save(entry)
 
-        health = await self._start_worker(
-            adapter, entry.worker_endpoint, entry.runtime_config
-        )
+        start_config = await self._start_config(entry, adapter)
+        health = await self._start_worker(adapter, entry.worker_endpoint, start_config)
 
         entry = await self.repo.get_for_update(deployment_id)
         if entry is None:
@@ -402,18 +412,60 @@ class DeploymentService:
         self._record_health(adapter, health.healthy)
         return health
 
+    async def _start_config(self, entry: Deployment, adapter: RuntimeAdapter) -> dict:
+        if not adapter.manages_processes:
+            return dict(entry.runtime_config)
+        version = await self.session.get(ModelVersion, entry.model_version_id)
+        if version is None or version.artifact_id is None:
+            raise ValueError("managed runtime deployment has no model artifact")
+        artifact = await self.session.get(Artifact, version.artifact_id)
+        if artifact is None or artifact.status != "ready":
+            raise ValueError("managed runtime artifact is not ready")
+        model = await self.session.get(Model, version.model_id)
+        if model is None:
+            raise ValueError("managed runtime model not found")
+        return {
+            "deployment_id": entry.id,
+            "artifact_id": artifact.id,
+            "artifact_format": artifact.artifact_format,
+            "artifact_manifest": [
+                {
+                    "path": item["path"],
+                    "size_bytes": item["size_bytes"],
+                    "sha256": item["sha256"],
+                }
+                for item in artifact.manifest
+            ],
+            "model_name": model.slug,
+            "model_task": model.task,
+            "runtime": entry.runtime,
+            "runtime_config": dict(entry.runtime_config),
+        }
+
     async def _start_worker(self, adapter: RuntimeAdapter, endpoint: str, config: dict):
-        if self.metrics is None:
-            return await adapter.start(endpoint, config)
         started = time.monotonic()
+        outcome = "success"
         try:
             health = await adapter.start(endpoint, config)
         except Exception:
-            self.metrics.deployment_health_check_failures.labels(
-                runtime=adapter.name
-            ).inc()
+            outcome = "error"
+            if self.metrics is not None:
+                self.metrics.runtime_starts.labels(
+                    runtime=adapter.name, outcome="error"
+                ).inc()
+                self.metrics.runtime_start_duration.labels(
+                    runtime=adapter.name, outcome="error"
+                ).observe(time.monotonic() - started)
             raise
-        finally:
+        if not health.healthy:
+            outcome = "unhealthy"
+        if self.metrics is not None:
+            self.metrics.runtime_starts.labels(
+                runtime=adapter.name, outcome=outcome
+            ).inc()
+            self.metrics.runtime_start_duration.labels(
+                runtime=adapter.name, outcome=outcome
+            ).observe(time.monotonic() - started)
             self.metrics.deployment_health_check_duration.labels(
                 runtime=adapter.name
             ).observe(time.monotonic() - started)

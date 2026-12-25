@@ -19,6 +19,9 @@ class FakeRuntime:
         self.stops: list[str] = []
         self.closed = False
 
+    def validate_config(self, config: dict, *, task: str, artifact_format: str) -> None:
+        return None
+
     async def check_health(self, endpoint: str) -> WorkerHealth:
         return self.health
 
@@ -31,3 +34,15 @@ class FakeRuntime:
 
     async def aclose(self) -> None:
         self.closed = True
+
+
+class FakeManagedRuntime(FakeRuntime):
+    name = "llama_cpp_managed"
+    manages_processes = True
+
+    def validate_config(self, config: dict, *, task: str, artifact_format: str) -> None:
+        from app.runtime.managed import LlamaCppManagedRuntime
+
+        LlamaCppManagedRuntime.validate_config(
+            self, config, task=task, artifact_format=artifact_format
+        )

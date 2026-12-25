@@ -1,0 +1,75 @@
+"use client";
+import { useMemo, useState } from "react";
+import Link from "next/link";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { ArrowLeft, CirclePlay, Cpu, Gauge, Square, Trash2, TriangleAlert } from "lucide-react";
+import { PageHeader } from "@/components/shared/page-header";
+import { StatusBadge } from "@/components/shared/status-badge";
+import { ErrorState } from "@/components/shared/error-state";
+import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { JsonViewer } from "@/components/shared/json-viewer";
+import { CodeBlock } from "@/components/shared/code-block";
+import { ChartCard } from "@/components/charts/chart-shell";
+import { LatencyChart, RequestsChart } from "@/components/charts/lazy";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Skeleton } from "@/components/ui/skeleton";
+import { apiFetch, errorMessageOf } from "@/lib/api/client";
+import { queryKeys, useCatalog, useDeployment, useDeploymentStatus } from "@/lib/api/hooks";
+import type { UsageRecord } from "@/lib/types";
+import { bucketUsage } from "@/lib/format";
+import { formatDate, formatDuration, formatNumber, relativeTime } from "@/lib/utils";
+
+export function DeploymentDetail({ id }: { id: number }) {
+  const queryClient = useQueryClient();
+  const deployment = useDeployment(id);
+  const status = useDeploymentStatus(id);
+  const catalog = useCatalog();
+  const model = catalog.data?.models.find((item) => item.versions.some((candidate) => candidate.id === deployment.data?.model_version_id));
+  const version = model?.versions.find((item) => item.id === deployment.data?.model_version_id);
+  const usage = useQuery({ queryKey: ["usage", "deployment", id], queryFn: () => apiFetch<UsageRecord[]>(`/v1/usage/records?limit=500&deployment_id=${id}`), enabled: id > 0 });
+  const [action, setAction] = useState<string | null>(null);
+  const buckets = useMemo(() => bucketUsage(usage.data ?? [], 24), [usage.data]);
+  const hasUsage = (usage.data?.length ?? 0) > 0;
+  const routerBase = process.env.NEXT_PUBLIC_ROUTER_PUBLIC_URL || "http://localhost:8001";
+  const modelName = model?.slug ?? "<model-slug>";
+
+  async function lifecycle(next: "start" | "stop" | "delete") {
+    setAction(next);
+    try {
+      await apiFetch(next === "delete" ? `/v1/deployments/${id}` : `/v1/deployments/${id}/${next}`, { method: next === "delete" ? "DELETE" : "POST" });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.deployments });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.deployment(id) });
+      toast.success(next === "start" ? "Start requested" : next === "stop" ? "Stop requested" : "Deployment deleted");
+    } catch (error) { toast.error(`Could not ${next} deployment`, { description: errorMessageOf(error) }); }
+    finally { setAction(null); }
+  }
+
+  if (deployment.isError) return <ErrorState error={deployment.error} onRetry={() => deployment.refetch()} title="Deployment not found or unavailable" />;
+  if (deployment.isLoading || !deployment.data) return <div className="space-y-4"><Skeleton className="h-12 w-80" /><Skeleton className="h-9 w-72" /><Skeleton className="h-52 w-full" /></div>;
+  const data = deployment.data;
+  const curl = `curl ${routerBase}/v1/chat/completions \\\n  -H "Authorization: Bearer $SLUICE_API_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{\n    "model": "${modelName}",\n    "messages": [{"role": "user", "content": "Explain vector databases in one paragraph."}],\n    "temperature": 0.7,\n    "stream": true\n  }'`;
+  const python = `from openai import OpenAI\n\nclient = OpenAI(\n    base_url="${routerBase}/v1",\n    api_key="${"$SLUICE_API_KEY"}",\n)\n\nstream = client.chat.completions.create(\n    model="${modelName}",\n    messages=[{"role": "user", "content": "Explain vector databases in one paragraph."}],\n    temperature=0.7,\n    stream=True,\n)\nfor chunk in stream:\n    if chunk.choices[0].delta.content:\n        print(chunk.choices[0].delta.content, end="")`;
+  const javascript = `const response = await fetch("${routerBase}/v1/chat/completions", {\n  method: "POST",\n  headers: {\n    "Authorization": \`Bearer \${process.env.SLUICE_API_KEY}\`,\n    "Content-Type": "application/json",\n  },\n  body: JSON.stringify({\n    model: "${modelName}",\n    messages: [{ role: "user", content: "Explain vector databases in one paragraph." }],\n    stream: true,\n  }),\n});\n\nconst reader = response.body.getReader();\nconst decoder = new TextDecoder();\nwhile (true) {\n  const { value, done } = await reader.read();\n  if (done) break;\n  process.stdout.write(decoder.decode(value));\n}`;
+  const openai = `from openai import OpenAI\n\nclient = OpenAI(\n    base_url="${routerBase}/v1",\n    api_key="${"$SLUICE_API_KEY"}",\n)\n\ncompletion = client.chat.completions.create(\n    model="${modelName}",\n    messages=[{"role": "user", "content": "Hello"}],\n)\nprint(completion.choices[0].message.content)`;
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center gap-2 text-xs text-muted-foreground"><Link href="/deployments" className="inline-flex items-center gap-1 hover:text-foreground"><ArrowLeft className="size-3" />Deployments</Link></div>
+      <PageHeader eyebrow="Deployment" title={data.name} description={`${data.runtime} · version ${data.model_version_id}${model ? ` · ${model.name}` : ""}`} actions={<><Button variant="outline" size="sm" onClick={() => status.refetch()} loading={status.isFetching}><Gauge />Probe worker</Button>{(data.observed_state === "stopped" || data.observed_state === "failed" || data.observed_state === "pending") ? <Button size="sm" onClick={() => lifecycle("start")} loading={action === "start"}><CirclePlay />Start</Button> : null}{data.observed_state === "ready" ? <Button size="sm" variant="secondary" onClick={() => lifecycle("stop")} loading={action === "stop"}><Square />Stop</Button> : null}{data.observed_state === "stopped" ? <ConfirmDialog trigger={<Button size="sm" variant="outline" className="text-destructive"><Trash2 />Delete</Button>} title="Delete this deployment?" description="The external worker process is not terminated. The routing snapshot drops this deployment after the next refresh." confirmLabel="Delete deployment" destructive onConfirm={() => lifecycle("delete")} /> : null}</>} />
+      <div className="flex flex-wrap items-center gap-2"><StatusBadge status={data.observed_state} /><StatusBadge status={status.data?.worker_healthy ? "healthy" : status.data ? "failed" : "unavailable"} label={status.data?.worker_healthy ? "Worker healthy" : status.data ? "Worker unreachable" : "Worker unknown"} /><span className="text-2xs text-muted-foreground">Last checked {relativeTime(status.data?.last_health_check_at)}</span></div>
+      {data.failure_reason || status.data?.health_error ? <div role="alert" className="flex items-start gap-2 rounded-md border border-destructive/25 bg-destructive/5 p-3 text-xs"><TriangleAlert className="mt-0.5 size-4 shrink-0 text-destructive" /><div><div className="font-medium">Latest failure</div><p className="mt-0.5 text-muted-foreground">{data.failure_reason ?? status.data?.health_error}</p></div></div> : null}
+      <Tabs defaultValue="overview">
+        <TabsList className="flex w-full justify-start overflow-x-auto sm:w-auto"><TabsTrigger value="overview">Overview</TabsTrigger><TabsTrigger value="configuration">Configuration</TabsTrigger><TabsTrigger value="workers">Workers</TabsTrigger><TabsTrigger value="metrics">Metrics</TabsTrigger><TabsTrigger value="activity">Activity</TabsTrigger></TabsList>
+        <TabsContent value="overview"><div className="grid gap-4 lg:grid-cols-[1fr_1fr]"><Card><CardHeader><CardTitle>Deployment details</CardTitle><CardDescription>Lifecycle and routing state.</CardDescription></CardHeader><CardContent><dl className="grid grid-cols-[140px_1fr] gap-y-3 text-xs"><dt className="text-muted-foreground">Deployment ID</dt><dd className="mono">#{data.id}</dd><dt className="text-muted-foreground">Model</dt><dd>{model ? <Link href={`/models/${model.slug}`} className="text-primary hover:underline">{model.name}</Link> : `version ${data.model_version_id}`}</dd><dt className="text-muted-foreground">Runtime</dt><dd>{data.runtime}</dd><dt className="text-muted-foreground">Desired state</dt><dd><StatusBadge status={data.desired_state} /></dd><dt className="text-muted-foreground">Observed state</dt><dd><StatusBadge status={data.observed_state} /></dd><dt className="text-muted-foreground">Worker endpoint</dt><dd className="mono break-all text-[10px]">{data.worker_endpoint}</dd><dt className="text-muted-foreground">Created</dt><dd>{formatDate(data.created_at)}</dd><dt className="text-muted-foreground">Updated</dt><dd>{formatDate(data.updated_at)}</dd></dl></CardContent></Card><Card><CardHeader><CardTitle>Integration endpoint</CardTitle><CardDescription>OpenAI-compatible chat completions through the Sluice router.</CardDescription></CardHeader><CardContent className="space-y-3"><div className="rounded-md border bg-muted/30 p-3"><div className="text-2xs text-muted-foreground">Model identifier</div><div className="mono mt-1 text-sm">{modelName}</div></div><div className="rounded-md border bg-muted/30 p-3"><div className="text-2xs text-muted-foreground">Base URL</div><div className="mono mt-1 break-all text-xs">{routerBase}/v1</div></div><CodeBlock code={curl} language="bash" /></CardContent></Card></div></TabsContent>
+        <TabsContent value="configuration"><div className="grid gap-4 lg:grid-cols-2"><Card><CardHeader><CardTitle>Deployment configuration</CardTitle><CardDescription>Stored runtime_config for this deployment.</CardDescription></CardHeader><CardContent><JsonViewer value={data.runtime_config} /></CardContent></Card><Card><CardHeader><CardTitle>Model version</CardTitle><CardDescription>Immutable artifact reference inherited from the registry.</CardDescription></CardHeader><CardContent>{version ? <><JsonViewer value={version} height={220} /><p className="mt-2 text-2xs text-muted-foreground">Version {version.version} · {version.artifact_format} · {version.artifact_checksum ?? "no checksum"}</p></> : <div className="text-xs text-muted-foreground">Version details unavailable from the loaded registry pages.</div>}</CardContent></Card></div></TabsContent>
+        <TabsContent value="workers"><Card><CardHeader><CardTitle>Worker endpoint</CardTitle><CardDescription>Details come from the deployment record and live health probe. Host hardware telemetry is not exposed by the current worker API.</CardDescription></CardHeader><CardContent className="space-y-4"><div className="flex items-start gap-3 rounded-md border p-3"><Cpu className="mt-0.5 size-4 text-muted-foreground" /><div className="min-w-0 flex-1"><div className="flex items-center justify-between gap-2"><span className="mono truncate text-xs">{data.worker_endpoint}</span><StatusBadge status={status.data?.worker_healthy ? "healthy" : status.data ? "failed" : "unavailable"} /></div><div className="mt-1 text-2xs text-muted-foreground">Runtime {data.runtime} · checked {relativeTime(status.data?.last_health_check_at)}</div></div></div><div className="grid gap-3 sm:grid-cols-3">{[["CPU utilization", "Worker metrics API required"], ["GPU / VRAM", "Worker metrics API required"], ["Cache utilization", "Runtime telemetry not exposed"]].map(([label, detail]) => <div key={label} className="rounded-md border border-dashed p-3"><div className="text-2xs uppercase tracking-wider text-muted-foreground">{label}</div><div className="mt-2 text-sm text-muted-foreground">Unavailable</div><div className="mt-1 text-2xs text-muted-foreground/70">{detail}</div></div>)}</div></CardContent></Card></TabsContent>
+        <TabsContent value="metrics">{usage.isError ? <ErrorState error={usage.error} onRetry={() => usage.refetch()} /> : <div className="grid gap-4 lg:grid-cols-2"><ChartCard title="Request volume" description="All usage records attributed to this deployment" loading={usage.isLoading} empty={!hasUsage}><RequestsChart data={buckets} /></ChartCard><ChartCard title="Latency" description="p50, p95, and p99 from usage accounting" loading={usage.isLoading} empty={!hasUsage}><LatencyChart data={buckets} /><div className="mt-3 grid grid-cols-3 gap-2 border-t pt-3 text-center text-xs"><div><div className="text-2xs text-muted-foreground">Requests</div><div className="mt-1 font-medium">{formatNumber(usage.data?.length)}</div></div><div><div className="text-2xs text-muted-foreground">Success</div><div className="mt-1 font-medium">{formatNumber(usage.data?.filter((record) => record.outcome === "success").length)}</div></div><div><div className="text-2xs text-muted-foreground">Mean latency</div><div className="mt-1 font-medium">{formatDuration(usage.data?.length ? usage.data.reduce((sum, record) => sum + record.duration_ms, 0) / usage.data.length : null)}</div></div></div></ChartCard></div>}</TabsContent>
+        <TabsContent value="activity"><Card><CardHeader><CardTitle>Lifecycle timeline</CardTitle><CardDescription>Sluice does not expose an audit event feed yet; these timestamps come from the deployment record.</CardDescription></CardHeader><CardContent><ol className="relative ml-2 space-y-5 border-l pl-5 text-xs"><li><span className="absolute -left-1.5 mt-1 size-2.5 rounded-full border-2 border-background bg-primary" /><div className="font-medium">Deployment updated</div><div className="mt-0.5 text-muted-foreground">{formatDate(data.updated_at)} · observed {data.observed_state}</div></li><li><span className="absolute -left-1.5 mt-1 size-2.5 rounded-full border-2 border-background bg-muted-foreground" /><div className="font-medium">Last health probe</div><div className="mt-0.5 text-muted-foreground">{formatDate(status.data?.last_health_check_at)}</div></li><li><span className="absolute -left-1.5 mt-1 size-2.5 rounded-full border-2 border-background bg-muted-foreground" /><div className="font-medium">Deployment created</div><div className="mt-0.5 text-muted-foreground">{formatDate(data.created_at)}</div></li></ol></CardContent></Card></TabsContent>
+      </Tabs>
+      <div className="grid gap-4 lg:grid-cols-2"><Card><CardHeader><CardTitle>Chat completions example</CardTitle><CardDescription>Python using the OpenAI SDK.</CardDescription></CardHeader><CardContent><CodeBlock code={python} language="python" /></CardContent></Card><Card><CardHeader><CardTitle>Streaming JS example</CardTitle><CardDescription>Raw SSE consumption through fetch.</CardDescription></CardHeader><CardContent><CodeBlock code={javascript} language="javascript" /></CardContent></Card></div>
+      <Card><CardHeader><CardTitle>Non-streaming request</CardTitle><CardDescription>Standard OpenAI chat completions contract.</CardDescription></CardHeader><CardContent><CodeBlock code={openai} language="python" /></CardContent></Card>
+    </div>
+  );
+}

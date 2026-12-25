@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 logger = structlog.get_logger("sluice_router.routing")
 
-SUPPORTED_RUNTIMES = frozenset({"llama_cpp_external"})
+SUPPORTED_RUNTIMES = frozenset({"llama_cpp_external", "llama_cpp_managed", "vllm"})
 CAPABILITIES = frozenset({"chat", "embeddings"})
 RETRYABLE_STATUS = frozenset({502, 503, 504})
 

@@ -58,6 +58,10 @@ class ArtifactStore(Protocol):
         self, key: str, expires_in: int, filename: str | None = None
     ) -> str: ...
 
+    async def presign_worker_get(
+        self, key: str, expires_in: int, filename: str | None = None
+    ) -> str: ...
+
     async def verify(
         self, key: str, expected_size: int, expected_sha256: str
     ) -> None: ...
@@ -119,6 +123,11 @@ class LocalArtifactStore:
         if not await self.exists(key):
             raise ArtifactNotFoundError(key)
         return f"file://{self._path(key)}"
+
+    async def presign_worker_get(
+        self, key: str, expires_in: int, filename: str | None = None
+    ) -> str:
+        return await self.presign_get(key, expires_in, filename)
 
     async def verify(self, key: str, expected_size: int, expected_sha256: str) -> None:
         def _verify():
@@ -256,6 +265,19 @@ class S3ArtifactStore:
             params["ResponseContentDisposition"] = f'attachment; filename="{filename}"'
         return await asyncio.to_thread(
             self.public_client.generate_presigned_url,
+            "get_object",
+            Params=params,
+            ExpiresIn=expires_in,
+        )
+
+    async def presign_worker_get(
+        self, key: str, expires_in: int, filename: str | None = None
+    ) -> str:
+        params = {"Bucket": self.bucket, "Key": key}
+        if filename:
+            params["ResponseContentDisposition"] = f'attachment; filename="{filename}"'
+        return await asyncio.to_thread(
+            self.client.generate_presigned_url,
             "get_object",
             Params=params,
             ExpiresIn=expires_in,

@@ -1,2 +1,1 @@
-// @Sluice/types — shared API shapes land here.
-export {};
+export type { components, operations, paths } from "./generated";

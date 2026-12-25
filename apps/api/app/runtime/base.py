@@ -8,8 +8,8 @@ Capabilities are explicit declarations, not guesses: they describe what this
 adapter has been implemented and verified to accept.
 """
 
-from dataclasses import dataclass
-from typing import Protocol
+from dataclasses import dataclass, field
+from typing import Any, Protocol
 
 
 @dataclass(frozen=True)
@@ -25,6 +25,9 @@ class RuntimeCapabilities:
     protocols: frozenset[str]
     hardware: frozenset[str]
     bundle_artifacts: bool = False
+    supports_streaming: bool = True
+    supports_batch: bool = True
+    config_schema: dict[str, Any] = field(default_factory=dict)
 
     def supports(self, *, task: str, artifact_format: str) -> bool:
         return task in self.tasks and artifact_format in self.artifact_formats
@@ -44,6 +47,9 @@ class RuntimeAdapter(Protocol):
 
     async def stop(self, endpoint: str) -> None:
         """Release the worker from this deployment, if the runtime can."""
+
+    def validate_config(self, config: dict, *, task: str, artifact_format: str) -> None:
+        """Validate runtime-specific configuration before a deployment is stored."""
 
     async def aclose(self) -> None:
         """Release adapter resources (HTTP clients, process handles)."""

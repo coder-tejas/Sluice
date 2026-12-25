@@ -1,12 +1,15 @@
 from app.runtime.base import RuntimeAdapter, RuntimeCapabilities, WorkerHealth
 from app.runtime.llama_cpp import LlamaCppExternalRuntime
+from app.runtime.managed import LlamaCppManagedRuntime, VllmRuntime
 
 __all__ = [
     "LlamaCppExternalRuntime",
+    "LlamaCppManagedRuntime",
     "RuntimeAdapter",
     "RuntimeCapabilities",
     "RuntimeRegistry",
     "UnknownRuntimeError",
+    "VllmRuntime",
     "WorkerHealth",
     "build_runtimes",
 ]
@@ -33,5 +36,21 @@ class RuntimeRegistry:
             await adapter.aclose()
 
 
-def build_runtimes(timeout: float) -> RuntimeRegistry:
-    return RuntimeRegistry([LlamaCppExternalRuntime(timeout=timeout)])
+def build_runtimes(
+    timeout: float, internal_token: str = "", start_timeout: float = 600.0
+) -> RuntimeRegistry:
+    return RuntimeRegistry(
+        [
+            LlamaCppExternalRuntime(timeout=timeout),
+            LlamaCppManagedRuntime(
+                timeout=timeout,
+                start_timeout=start_timeout,
+                internal_token=internal_token,
+            ),
+            VllmRuntime(
+                timeout=timeout,
+                start_timeout=start_timeout,
+                internal_token=internal_token,
+            ),
+        ]
+    )

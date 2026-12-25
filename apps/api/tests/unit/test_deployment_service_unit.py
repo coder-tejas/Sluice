@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy.exc import IntegrityError
 
+from app.models.artifact import Artifact
 from app.models.deployment import Deployment
 from app.models.model import Model
 from app.models.model_version import ModelVersion
@@ -20,7 +21,7 @@ from app.services.deployment import (
     InvalidTransitionError,
     RuntimeStartFailedError,
 )
-from tests.fakes import FakeRuntime
+from tests.fakes import FakeManagedRuntime, FakeRuntime
 
 
 def run(coro):
@@ -339,3 +340,117 @@ def test_recovery_marks_interrupted_transitions():
 
     assert run(service.recover_interrupted()) == 2
     service.repo.fail_interrupted.assert_awaited_once()
+
+
+def _managed_service():
+    session = AsyncMock()
+    runtime = FakeManagedRuntime()
+    service = DeploymentService(session, RuntimeRegistry([runtime]))
+    service.repo = AsyncMock()
+    service.versions = AsyncMock()
+    service.repo.get_by_name.return_value = None
+    service.repo.get_for_update.return_value = _deployment(
+        runtime="llama_cpp_managed", worker_endpoint="http://worker:8090"
+    )
+    model = Model(
+        id=1,
+        name="Demo",
+        slug="demo",
+        description=None,
+        model_type="llm",
+        task="text-generation",
+        metadata_json={},
+    )
+    version = ModelVersion(
+        id=1,
+        model_id=1,
+        version="1.0.0",
+        runtime="llama_cpp_managed",
+        artifact_uri="s3://bucket/model.gguf",
+        artifact_format="gguf",
+        runtime_config={},
+        metadata_json={},
+        artifact_id=7,
+    )
+    artifact = Artifact(
+        id=7,
+        name="model.gguf",
+        kind="single",
+        artifact_format="gguf",
+        status="ready",
+        size_bytes=10,
+        sha256="a" * 64,
+        object_prefix="artifacts/x/",
+        backend="s3",
+        manifest=[
+            {
+                "path": "model.gguf",
+                "size_bytes": 10,
+                "sha256": "sha256:" + "a" * 64,
+                "object_key": "artifacts/x/model.gguf",
+            }
+        ],
+    )
+
+    async def get_entity(model_type, ident):
+        if model_type is Artifact:
+            return artifact
+        if model_type is ModelVersion:
+            return version
+        if model_type is Model:
+            return model
+        return None
+
+    session.get.side_effect = get_entity
+    service.versions.get_by_id.return_value = version
+    return session, service, runtime
+
+
+def test_managed_runtime_requires_ready_artifact():
+    _, service, _ = _managed_service()
+    service.versions.get_by_id.return_value = ModelVersion(
+        id=1,
+        model_id=1,
+        version="1.0.0",
+        runtime="llama_cpp_managed",
+        artifact_uri="s3://bucket/model.gguf",
+        artifact_format="gguf",
+        runtime_config={},
+        metadata_json={},
+        artifact_id=None,
+    )
+    with pytest.raises(ValueError, match="ready artifact"):
+        run(
+            service.create(
+                _create_payload(
+                    runtime="llama_cpp_managed", worker_endpoint="http://worker:8090"
+                )
+            )
+        )
+
+
+def test_managed_start_enriches_artifact_contract():
+    _, service, runtime = _managed_service()
+    result = run(service.start(1))
+    assert result.deployment.observed_state == "ready"
+    _, config = runtime.starts[0]
+    assert config["deployment_id"] == 1
+    assert config["artifact_id"] == 7
+    assert config["model_name"] == "demo"
+    assert config["artifact_manifest"][0]["path"] == "model.gguf"
+    assert config["runtime"] == "llama_cpp_managed"
+
+
+def test_managed_start_rejects_invalid_config_before_insert():
+    _, service, _ = _managed_service()
+    with pytest.raises(ValueError, match="unsupported"):
+        run(
+            service.create(
+                _create_payload(
+                    runtime="llama_cpp_managed",
+                    worker_endpoint="http://worker:8090",
+                    runtime_config={"command": "rm -rf /"},
+                )
+            )
+        )
+    service.repo.create.assert_not_called()

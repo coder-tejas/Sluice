@@ -1,4 +1,4 @@
-.PHONY: setup dev test lint format build docker-up docker-down terraform-plan helm-lint
+.PHONY: setup dev test lint format build dashboard-dev dashboard-build docker-up docker-down terraform-plan helm-lint
 
 setup:
 	uv sync
@@ -10,15 +10,24 @@ dev:
 test:
 	cd apps/api && ../../.venv/bin/python -m pytest tests -q
 	.venv/bin/python -m pytest apps/router/tests -q
+	pnpm --filter @sluice/dashboard test
 
 lint:
 	.venv/bin/ruff check apps/api apps/router
+	pnpm --filter @sluice/dashboard lint
+	pnpm --filter @sluice/dashboard typecheck
 
 format:
 	.venv/bin/ruff format apps/api apps/router
 
 build:
 	pnpm -r --if-present build
+
+dashboard-dev:
+	pnpm --filter @sluice/dashboard dev
+
+dashboard-build:
+	pnpm --filter @sluice/dashboard build
 
 docker-up:
 	docker compose up -d

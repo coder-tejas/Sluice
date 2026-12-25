@@ -44,6 +44,39 @@ services:
       seaweedfs:
         condition: service_started
 
+  # Operator console. Server-side proxies keep service URLs out of the browser.
+  dashboard:
+    build:
+      context: .
+      dockerfile: apps/dashboard/Dockerfile
+      args:
+        NEXT_PUBLIC_ENVIRONMENT: development
+        NEXT_PUBLIC_ROUTER_PUBLIC_URL: http://localhost:8001
+        NEXT_PUBLIC_ARTIFACT_QUOTA_BYTES: "107374182400"
+    environment:
+      SLUICE_CONTROL_PLANE_URL: http://api:8000
+      SLUICE_ROUTER_URL: http://router:8001
+      SLUICE_INTERNAL_TOKEN: local-dev-internal-token
+      SLUICE_PROMETHEUS_URL: http://prometheus:9090
+      SLUICE_GRAFANA_URL: http://localhost:3000
+      SLUICE_ENVIRONMENT: development
+      SLUICE_ARTIFACT_PART_SIZE_BYTES: "16777216"
+      SLUICE_ARTIFACT_MULTIPART_THRESHOLD_BYTES: "67108864"
+      SLUICE_ARTIFACT_STORAGE_QUOTA_BYTES: "107374182400"
+    ports:
+      - "3100:3100"
+    depends_on:
+      api:
+        condition: service_started
+      router:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3100/api/health >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 20s
+
   # OpenAI-compatible gateway (data plane). No database dependency.
   router:
     build: ./apps/router
@@ -94,6 +127,28 @@ services:
       retries: 60
       start_period: 30s
 
+  # Managed model worker agent: downloads uploaded artifacts into a leased
+  # local cache and supervises a llama.cpp child process. One active
+  # deployment per worker endpoint.
+  llama-worker:
+    build: ./apps/inference-worker
+    environment:
+      SLUICE_WORKER_CONTROL_PLANE_URL: http://api:8000
+      SLUICE_WORKER_INTERNAL_TOKEN: local-dev-internal-token
+      SLUICE_WORKER_CACHE_DIR: /var/cache/sluice/models
+      SLUICE_WORKER_LLAMA_CPP_BIN: /app/llama-server
+      SLUICE_WORKER_START_TIMEOUT_SECONDS: "600"
+      SLUICE_WORKER_DOWNLOAD_TIMEOUT_SECONDS: "600"
+    ports:
+      - "8090:8090"
+    volumes:
+      - modelcache:/var/cache/sluice/models
+    depends_on:
+      api:
+        condition: service_started
+      seaweedfs:
+        condition: service_started
+
   # -> ElastiCache (Redis) in production
   redis:
     image: redis:7
@@ -140,3 +195,4 @@ services:
 volumes:
   pgdata:
   seaweeddata:
+  modelcache:

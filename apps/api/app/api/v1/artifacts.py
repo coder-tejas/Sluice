@@ -6,6 +6,7 @@ from starlette.exceptions import HTTPException
 
 from app.core.config import get_settings
 from app.core.database_async import get_async_db
+from app.core.internal_auth import InternalAuth
 from app.core.metrics import METRICS
 from app.schemas.artifact import (
     ArtifactDownload,
@@ -115,6 +116,18 @@ async def list_artifacts(
 async def get_artifact(artifact_id: int, service: Service):
     try:
         return await service.get(artifact_id)
+    except Exception as exc:
+        raise _map_error(exc) from exc
+
+
+@router.get(
+    "/{artifact_id}/worker-download",
+    summary="Get internal download manifest for an inference worker (internal)",
+    response_model=ArtifactDownload,
+)
+async def worker_download_artifact(artifact_id: int, service: Service, _: InternalAuth):
+    try:
+        return await service.worker_download(artifact_id)
     except Exception as exc:
         raise _map_error(exc) from exc
 

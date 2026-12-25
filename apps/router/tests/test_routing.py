@@ -99,7 +99,7 @@ def test_ready_version_without_deployment_is_unavailable():
 def test_unsupported_runtime_and_bad_endpoint_are_not_routable():
     async def scenario():
         payload = snapshot_payload()
-        payload["deployments"][0]["runtime"] = "vllm"
+        payload["deployments"][0]["runtime"] = "tensorrt"
         await_routing = table(payload)
         await await_routing.load_once()
         with pytest.raises(ModelUnavailableError):

@@ -484,6 +484,31 @@ class ArtifactService:
             files.append({"path": item["path"], "url": url})
         return ArtifactDownload(artifact_id=entry.id, expires_in=expires, files=files)
 
+    async def worker_download(self, artifact_id: int) -> ArtifactDownload:
+        entry = await self.repo.get(artifact_id)
+        if entry is None:
+            raise ArtifactNotFoundError(artifact_id)
+        if entry.status != "ready":
+            raise ArtifactNotReadyError(f"artifact is {entry.status}, not ready")
+        expires = self.settings.artifact_presign_ttl_seconds
+        files = []
+        for item in entry.manifest:
+            url = await self._storage_call(
+                "presign_worker_get",
+                lambda item=item: self.store.presign_worker_get(
+                    item["object_key"], expires, PurePosixPath(item["path"]).name
+                ),
+            )
+            files.append(
+                {
+                    "path": item["path"],
+                    "url": url,
+                    "size_bytes": item["size_bytes"],
+                    "sha256": item["sha256"],
+                }
+            )
+        return ArtifactDownload(artifact_id=entry.id, expires_in=expires, files=files)
+
     async def delete(self, artifact_id: int) -> None:
         entry = await self.repo.get(artifact_id)
         if entry is None:

@@ -52,7 +52,11 @@ async def lifespan(app: FastAPI):
         raise
     logger.info("database_connected")
 
-    app.state.runtimes = build_runtimes(settings.worker_health_timeout)
+    app.state.runtimes = build_runtimes(
+        settings.worker_health_timeout,
+        settings.internal_token,
+        settings.runtime_start_timeout,
+    )
     app.state.artifact_store = build_artifact_store(settings)
     try:
         async with AsyncSessionLocal() as session:

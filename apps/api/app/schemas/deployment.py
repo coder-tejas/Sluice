@@ -3,7 +3,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-DeploymentRuntime = Literal["llama_cpp_external"]
+DeploymentRuntime = Literal["llama_cpp_external", "llama_cpp_managed", "vllm"]
 DesiredState = Literal["ready", "stopped"]
 ObservedState = Literal["pending", "starting", "ready", "stopping", "stopped", "failed"]
 

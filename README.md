@@ -8,8 +8,8 @@ Sluice is a unified AI infrastructure platform for importing, optimizing,
 deploying, serving, and monitoring models across runtimes, hardware, and
 clouds. The current implementation includes the control plane, registry,
 deployment lifecycle, OpenAI-compatible chat/embedding router, token
-accounting, and observability; cloud provisioning and additional runtimes are
-planned.
+accounting, observability, verified artifact management, and an operator web
+console; cloud provisioning and additional runtimes are planned.
 
 See `VISION.md` for the product contract and honest support status.
 
@@ -43,12 +43,14 @@ scripts/         # dev / deployment / testing helpers
 
 ## Current status
 
-Implemented and tested locally through M10: model registry, deployment
-lifecycle (external llama.cpp workers), API keys, the OpenAI-compatible
-streaming router, registry/deployment-driven routing with failover, token
-accounting, chat and embedding inference, verified artifact uploads, and
-Prometheus/Grafana observability. Infrastructure provisioning (Terraform/Helm)
-is next.
+Implemented and tested locally through M15: model registry, deployment
+lifecycle, API keys, the OpenAI-compatible streaming router,
+registry/deployment-driven routing with failover, token accounting, chat and
+embedding inference, verified artifact uploads, Prometheus/Grafana
+observability, the `apps/dashboard` operator console, and managed worker
+execution of uploaded GGUF artifacts through `llama_cpp_managed` (with a
+contract-level vLLM adapter). Infrastructure provisioning (Terraform/Helm)
+remains planned.
 
 ## Development roadmap
 
@@ -70,7 +72,11 @@ Optional: kubectl, helm, terraform
 ```bash
 make setup
 make docker-up
+pnpm --filter @sluice/dashboard dev
 ```
+
+The dashboard runs at http://127.0.0.1:3100. See `apps/dashboard/README.md` for
+API integration, testing, and limitations.
 
 ## License
 

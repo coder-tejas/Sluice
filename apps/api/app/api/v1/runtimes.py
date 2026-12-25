@@ -22,6 +22,9 @@ async def list_runtimes(request: Request):
             protocols=sorted(adapter.capabilities.protocols),
             hardware=sorted(adapter.capabilities.hardware),
             bundle_artifacts=adapter.capabilities.bundle_artifacts,
+            supports_streaming=adapter.capabilities.supports_streaming,
+            supports_batch=adapter.capabilities.supports_batch,
+            config_schema=adapter.capabilities.config_schema,
         )
         for adapter in registry.adapters.values()
     ]

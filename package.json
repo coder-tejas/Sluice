@@ -7,6 +7,6 @@
     "build": "pnpm -r --if-present build",
     "test": "pnpm -r --if-present test",
     "lint": "pnpm -r --if-present lint",
-    "dev:dashboard": "pnpm --filter Sluice-dashboard dev"
+    "dev:dashboard": "pnpm --filter @sluice/dashboard dev"
   }
 }

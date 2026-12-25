@@ -67,3 +67,8 @@ datasets/processed/
 # Logs / cache
 *.log
 .cache/
+
+# Frontend test output
+apps/dashboard/test-results/
+apps/dashboard/playwright-report/
+apps/dashboard/blob-report/

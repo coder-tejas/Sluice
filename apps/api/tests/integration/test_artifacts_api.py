@@ -535,3 +535,48 @@ def test_max_size_and_active_upload_limits(s3_endpoint, monkeypatch):
             )
     finally:
         get_settings.cache_clear()
+
+
+def test_worker_download_is_internal_authenticated_and_uses_private_endpoint(
+    artifact_client, s3_endpoint
+):
+    from app.services.artifact_store import S3ArtifactStore
+
+    client = artifact_client
+    data = b"worker-model"
+    upload = _start_upload(
+        client,
+        name="worker.gguf",
+        size_bytes=len(data),
+        sha256=_sha(data),
+    )
+    _put(upload["files"][0]["url"], data)
+    artifact = _complete(client, upload["upload_id"]).json()
+    assert artifact["status"] == "ready"
+
+    denied = client.get(f"/v1/artifacts/{artifact['id']}/worker-download")
+    assert denied.status_code == 401
+    allowed = client.get(
+        f"/v1/artifacts/{artifact['id']}/worker-download",
+        headers={"X-Internal-Token": "test-internal-token"},
+    )
+    assert allowed.status_code == 200, allowed.text
+    item = allowed.json()["files"][0]
+    assert item["path"] == "worker.gguf"
+    assert item["size_bytes"] == len(data)
+    assert item["sha256"] == f"sha256:{_sha(data)}"
+    assert httpx.get(item["url"], timeout=30).content == data
+
+    store = S3ArtifactStore(
+        bucket="sluice-artifacts",
+        endpoint_url=s3_endpoint,
+        public_endpoint_url="http://public.invalid:9000",
+        region="us-east-1",
+        access_key=S3_USER,
+        secret_key=S3_PASSWORD,
+    )
+    key = artifact["manifest"][0]["object_key"]
+    public_url = run(store.presign_get(key, 60))
+    worker_url = run(store.presign_worker_get(key, 60))
+    assert "public.invalid" in public_url
+    assert worker_url.startswith(s3_endpoint)

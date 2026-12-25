@@ -681,6 +681,21 @@ Last updated: 2026-12-22.
   back explicitly; leaving the transaction open deadlocked concurrent starts
   and was the root cause of the CI suite hang. Status: Implemented.
 
+- **D184. Dashboard service integration is server-proxied with direct presigned
+  artifact transfer.** Control-plane, router, and Prometheus URLs are server-only
+  environment variables; browser traffic uses same-origin route handlers. Model
+  bytes never traverse Next.js. SSE is passed through without buffering.
+  Status: Implemented.
+- **D185. Only backend-backed capabilities are interactive.** Planned modules
+  publish their required API contracts and are visibly marked. No client-side
+  fake RAG, agent, training, evaluation, log, or trace state is permitted.
+  Status: Implemented.
+- **D186. Playground targets come from the authenticated routing snapshot.**
+  The dashboard server reads READY chat deployments with the internal token and
+  returns a sanitized target list. This avoids enumerating every model's
+  versions in the browser and reflects the router's actual ready set.
+  Status: Implemented.
+
 ## 18. Deferred and open decisions
 
 | # | Question | Current stance | Needed before |
@@ -728,3 +743,37 @@ Last updated: 2026-12-22.
   passing, 469 MiB GGUF uploaded/verified through a real S3-compatible backend,
   referenced-deletion and checksum-mismatch paths verified, concurrent
   deployment deadlock fixed.
+- M15 managed runtime materialization implemented; API suite 177 passing,
+  router 82 passing, worker 9 passing, and a 469 MiB uploaded GGUF served
+  chat streaming/non-streaming through the router from a managed worker cache.
+
+## 21. Managed workers and uploaded artifacts (M15)
+
+- **D187. Managed model execution runs in a separate worker agent, not the API.**
+  The control plane stores metadata and authorizes downloads; the worker
+  downloads, verifies, materializes, and supervises one runtime process.
+  Status: Implemented.
+- **D188. Worker downloads use an internal signed URL.** `S3ArtifactStore`
+  signs through its private endpoint for the authenticated
+  `/v1/artifacts/{id}/worker-download` manifest, while public downloads keep
+  the public endpoint. This avoids Docker-internal hostnames in browsers and
+  localhost URLs inside workers. Status: Implemented.
+- **D189. Worker cache keys combine artifact id and manifest digest.** Files
+  are verified before an atomic rename, interrupted temp directories are
+  removed on startup, and concurrent requests dedupe with a per-key lock.
+  Status: Implemented.
+- **D190. Deployment leases protect cached artifacts.** A lease is held while
+  a runtime is active; stop releases it and unleased LRU entries can be evicted
+  to honor optional cache limits. Minimum free disk headroom is enforced before
+  download. Status: Implemented.
+- **D191. One active managed deployment per worker endpoint.** A conflicting
+  start returns 409 rather than silently replacing a serving process. Scaling
+  requires more worker agents. Status: Implemented.
+- **D192. Managed runtime configuration is allowlisted on both planes.**
+  Unknown keys (including `trust_remote_code` and command-like overrides) are
+  rejected; model files, URLs, and internal metadata are injected by the
+  control plane and revalidated by the worker. Status: Implemented.
+- **D193. vLLM is contract-complete but not claimed live-verified.** The
+  adapter and worker support allowlisted vLLM launch flags and report a missing
+  GPU/binary honestly. Live verification requires CUDA hardware and the vLLM
+  binary. Status: Accepted (verification blocked by environment).

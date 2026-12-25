@@ -35,6 +35,9 @@ class LlamaCppExternalRuntime:
             transport=transport,
         )
 
+    def validate_config(self, config: dict, *, task: str, artifact_format: str) -> None:
+        return None
+
     async def check_health(self, endpoint: str) -> WorkerHealth:
         url = f"{endpoint.rstrip('/')}/health"
         try:

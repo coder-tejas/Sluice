@@ -24,7 +24,7 @@ from app.schemas.routing import (
 from app.services.capabilities import deployment_capabilities
 from app.services.endpoint import validate_worker_endpoint
 
-SUPPORTED_RUNTIMES = frozenset({"llama_cpp_external"})
+SUPPORTED_RUNTIMES = frozenset({"llama_cpp_external", "llama_cpp_managed", "vllm"})
 
 
 def _upstream_alias(config) -> str | None:

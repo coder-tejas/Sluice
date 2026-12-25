@@ -9,3 +9,6 @@ class RuntimeRead(BaseModel):
     protocols: list[str]
     hardware: list[str]
     bundle_artifacts: bool
+    supports_streaming: bool
+    supports_batch: bool
+    config_schema: dict

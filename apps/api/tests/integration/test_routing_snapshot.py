@@ -94,7 +94,7 @@ async def _seed(url: str) -> dict:
             unsupported = Deployment(
                 name=_name("dep"),
                 model_version_id=version.id,
-                runtime="vllm",
+                runtime="tensorrt",
                 desired_state="ready",
                 observed_state="ready",
                 worker_endpoint="http://worker5:8080",
