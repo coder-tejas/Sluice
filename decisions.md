@@ -43,9 +43,10 @@ Last updated: 2026-12-22.
   them scale/fail independently. Status: Accepted.
 - **D7. Ports:** API `:8000`, router `:8001`, llama-server `:8080` (raw worker,
   used for debugging), PostgreSQL `:5432`. Status: Implemented/Agreed.
-- **D8. `apps/inference-worker` is intentionally not used in P0.** A wrapper
+- **D8. `apps/inference-worker` is not used in P0.** A wrapper
   earns its place only when ONNX, artifact download, registry-driven config, or
-  heartbeats arrive. `llama-server` itself is the P0 worker. Status: Deferred.
+  heartbeats arrive. `llama-server` itself is the P0 worker. Status: Superseded
+  by D187 once uploaded-artifact materialization became the next slice.
 - **D9. One workspace, one lockfile.** `uv` workspace members are
   `apps/api`, `apps/router`, and `packages/python/*`; each app has its own
   `pyproject.toml` (hatchling build backend). The API package is `app`; the

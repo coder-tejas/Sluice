@@ -8,7 +8,8 @@ honest-scope rule (D4). Design detail lives in `decisions.md`, `VISION.md`, and
 `docs/adr/`; this file tracks order and state.
 
 Status values: **Done**, **In progress**, **Next**, **Planned**, **Blocked**,
-**Deferred**.
+**Deferred**. The directive-to-milestone bridge is
+`docs/completion-tracker.md`.
 
 ## P0 — resume-project foundation
 
@@ -34,8 +35,8 @@ Status values: **Done**, **In progress**, **Next**, **Planned**, **Blocked**,
 |---|---|---|---|
 | M13 | Universal model contracts | tasks, artifact metadata, runtime capability catalogue, compatibility checks | Done |
 | M14 | Artifact management | uploads, checksums, S3-compatible storage, signed access, quotas | Done |
-| M15 | vLLM runtime | adapter, conformance tests, managed/external worker path | Next |
-| M16 | ONNX Runtime | adapter for ONNX artifacts and generic prediction | Planned |
+| M15 | vLLM runtime | adapter, conformance tests, managed/external worker path | Done (llama.cpp live; vLLM contract verified, GPU live run blocked) |
+| M16 | ONNX Runtime | adapter for ONNX artifacts and generic prediction | Next |
 | M17 | Scikit-learn / traditional ML | artifact validation and prediction protocol | Planned |
 | M18 | Custom container runtime | bring-your-own-image contract and isolation baseline | Planned |
 | M19 | Generalized inference protocols | completions, reranking, classification, generic `/v1/predict`; folds in legacy completions | Planned |
@@ -74,7 +75,7 @@ Status values: **Done**, **In progress**, **Next**, **Planned**, **Blocked**,
 | M37 | Generalized resource accounting | compute/storage/network alongside token usage | Planned |
 | M38 | Cost estimation and budgets | estimates vs provider-confirmed charges | Planned |
 | M39 | Tenant isolation and authorization | projects, quotas, audit, scoped credentials | Planned |
-| M40 | Management dashboard | real registry/deployment/runtime operations only | Planned |
+| M40 | Management dashboard | real registry/deployment/runtime operations only | Done (operator-only; no RBAC) |
 | M41 | CLI and SDK | stable API wrappers after API stabilization | Planned |
 | M42 | GCP provider | provider contract conformance | Planned |
 | M43 | Additional providers | Azure, RunPod, Lambda, Vast, private clusters | Planned |
@@ -90,4 +91,3 @@ what is Implemented, Verified, Experimental, Blocked, or Planned.
 
 - README/Makefile/API README staleness (D90).
 - Legacy `modelforge` path naming (D87).
-- `apps/inference-worker` remains an intentional scaffold (D8).
